@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0e1015" />
+  <link rel="stylesheet" href="style.css" />
+  <title>DMode · Slots</title>
+</head>
+<body>
+  <div class="bg"></div>
+
+  <main class="wrap">
+    <header class="top card">
+      <div class="brand">
+        <div class="logo">DM</div>
+        <div class="brandTxt">
+          <div class="title">Slots</div>
+          <div class="sub">Редактор шаблона недели. Меняй задачи по времени.</div>
+        </div>
+      </div>
+
+      <div class="topBtns">
+        <button class="btnIcon" id="back">←</button>
+        <button class="btnIcon" id="logout" title="Выйти">⎋</button>
+      </div>
+    </header>
+
+    <section class="card pad">
+      <div class="panelTop">
+        <div>
+          <div class="h">День недели</div>
+          <div class="small">Меняешь тут = меняется шаблон для всех таких дней.</div>
+        </div>
+        <div class="panelBtns">
+          <select class="input" id="dow" style="min-width:180px">
+            <option value="0">Пн</option>
+            <option value="1">Вт</option>
+            <option value="2">Ср</option>
+            <option value="3">Чт</option>
+            <option value="4">Пт</option>
+            <option value="5">Сб</option>
+            <option value="6">Вс</option>
+          </select>
+          <button class="btn glass purple smallBtn" id="reload">Обновить</button>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="slotsList" id="slots"></div>
+
+      <div class="divider"></div>
+
+      <div class="footerBtns">
+        <button class="btn glass green smallBtn" id="saveAll">Сохранить всё</button>
+        <div class="small" id="status"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="slots.js"></script>
+</body>
+</html>
