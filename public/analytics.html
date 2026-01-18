@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#0b1020">
+    <link rel="manifest" href="/manifest.json">
+    <link rel="stylesheet" href="/style.css">
+    <title>Аналитика - HardPlan</title>
+</head>
+<body>
+<header class="topbar">
+    <a href="/" class="iconBtn" aria-label="Назад">
+        <svg viewBox="0 0 24 24" fill="none">
+            <path d="M19 12H5M12 19l-7-7 7-7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+    </a>
+    <div class="title">
+        <div class="titleMain">Аналитика</div>
+        <div class="titleSub">Статистика продуктивности</div>
+    </div>
+    <button class="iconBtn" id="exportBtn" aria-label="Экспорт">
+        <svg viewBox="0 0 24 24" fill="none">
+            <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" stroke="currentColor" stroke-width="2"/>
+        </svg>
+    </button>
+</header>
+
+<main class="app">
+    <!-- Summary Stats -->
+    <section class="card">
+        <div class="cardTop">
+            <div class="cardTitle">Общая статистика</div>
+        </div>
+        <div class="statsGrid">
+            <div class="statCard">
+                <div class="statLabel">Текущий стрик</div>
+                <div class="statValue" id="currentStreak">0</div>
+            </div>
+            <div class="statCard">
+                <div class="statLabel">Всего выполнено</div>
+                <div class="statValue" id="totalDone">0</div>
+            </div>
+            <div class="statCard">
+                <div class="statLabel">Средний прогресс</div>
+                <div class="statValue" id="avgProgress">0%</div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Progress Chart -->
+    <section class="card">
+        <div class="cardTop">
+            <div class="cardTitle">Прогресс за 7 дней</div>
+            <div class="periodSelector">
+                <select id="periodSelect" class="select">
+                    <option value="7">7 дней</option>
+                    <option value="14">14 дней</option>
+                    <option value="30">30 дней</option>
+                </select>
+            </div>
+        </div>
+        <div class="chartContainer">
+            <canvas id="progressChart" width="400" height="200"></canvas>
+        </div>
+    </section>
+
+    <!-- Task Type Distribution -->
+    <section class="card">
+        <div class="cardTop">
+            <div class="cardTitle">Распределение по типам задач</div>
+        </div>
+        <div class="chartContainer">
+            <canvas id="typeChart" width="400" height="200"></canvas>
+        </div>
+        <div class="chartLegend">
+            <div class="legendItem">
+                <span class="legendColor" style="background-color: #2ee6a6;"></span>
+                <span>Primary (P)</span>
+            </div>
+            <div class="legendItem">
+                <span class="legendColor" style="background-color: #ffcf5a;"></span>
+                <span>Alternative (A)</span>
+            </div>
+            <div class="legendItem">
+                <span class="legendColor" style="background-color: #ff5d7a;"></span>
+                <span>Пропущено</span>
+            </div>
+        </div>
+    </section>
+
+    <!-- Recent Activity -->
+    <section class="card">
+        <div class="cardTop">
+            <div class="cardTitle">Последняя активность</div>
+        </div>
+        <div id="recentActivity">
+            <!-- Активность будет загружена здесь -->
+        </div>
+    </section>
+
+    <!-- Productivity Tips -->
+    <section class="card">
+        <div class="cardTop">
+            <div class="cardTitle">Советы по продуктивности</div>
+        </div>
+        <div class="tipsList">
+            <div class="tip">🎯 Фокусируйтесь на одной задаче за раз</div>
+            <div class="tip">⏰ Используйте таймер для ограничения времени</div>
+            <div class="tip">🔄 Делайте регулярные перерывы</div>
+            <div class="tip">📊 Анализируйте свою статистику еженедельно</div>
+        </div>
+    </section>
+</main>
+
+<!-- Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="/common.js"></script>
+<script src="/analytics.js"></script>
+</body>
+</html>

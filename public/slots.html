@@ -1,64 +1,118 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#0e1015" />
-  <link rel="stylesheet" href="style.css" />
-  <title>DMode · Slots</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1020">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="stylesheet" href="/style.css">
+  <title>Редактор слотов - HardPlan</title>
+  <style>
+    .timeSlot {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      margin-bottom: 8px;
+      background: rgba(0,0,0,0.2);
+    }
+
+    .timeInput {
+      width: 80px;
+    }
+
+    .taskInput {
+      flex: 1;
+    }
+
+    .durationInput {
+      width: 70px;
+    }
+
+    .typeSelect {
+      width: 60px;
+    }
+
+    .slotActions {
+      display: flex;
+      gap: 4px;
+    }
+  </style>
 </head>
 <body>
-  <div class="bg"></div>
+<header class="topbar">
+  <a href="/" class="iconBtn" aria-label="Назад">
+    <svg viewBox="0 0 24 24" fill="none">
+      <path d="M19 12H5M12 19l-7-7 7-7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </a>
+  <div class="title">
+    <div class="titleMain">Редактор слотов</div>
+    <div class="titleSub">Почасовое планирование</div>
+  </div>
+  <button class="iconBtn" id="saveAllBtn" aria-label="Сохранить всё">
+    <svg viewBox="0 0 24 24" fill="none">
+      <path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z" stroke="currentColor" stroke-width="2"/>
+      <path d="M17 21v-8H7v8M7 3v5h8" stroke="currentColor" stroke-width="2"/>
+    </svg>
+  </button>
+</header>
 
-  <main class="wrap">
-    <header class="top card">
-      <div class="brand">
-        <div class="logo">DM</div>
-        <div class="brandTxt">
-          <div class="title">Slots</div>
-          <div class="sub">Редактор шаблона недели. Меняй задачи по времени.</div>
-        </div>
+<main class="app">
+  <!-- Day and Time Range -->
+  <section class="card">
+    <div class="cardTop">
+      <div class="cardTitle">Настройка дня</div>
+    </div>
+
+    <div class="formGroup">
+      <label for="slotDaySelect">День недели:</label>
+      <select id="slotDaySelect" class="select">
+        <option value="1">Понедельник</option>
+        <option value="2">Вторник</option>
+        <option value="3">Среда</option>
+        <option value="4">Четверг</option>
+        <option value="5">Пятница</option>
+        <option value="6">Суббота</option>
+        <option value="0">Воскресенье</option>
+      </select>
+    </div>
+
+    <div class="row2">
+      <div class="formGroup">
+        <label for="slotStartTime">Начало:</label>
+        <input type="time" id="slotStartTime" class="input" value="06:00">
       </div>
-
-      <div class="topBtns">
-        <button class="btnIcon" id="back">←</button>
-        <button class="btnIcon" id="logout" title="Выйти">⎋</button>
+      <div class="formGroup">
+        <label for="slotEndTime">Конец:</label>
+        <input type="time" id="slotEndTime" class="input" value="22:00">
       </div>
-    </header>
+    </div>
 
-    <section class="card pad">
-      <div class="panelTop">
-        <div>
-          <div class="h">День недели</div>
-          <div class="small">Меняешь тут = меняется шаблон для всех таких дней.</div>
-        </div>
-        <div class="panelBtns">
-          <select class="input" id="dow" style="min-width:180px">
-            <option value="0">Пн</option>
-            <option value="1">Вт</option>
-            <option value="2">Ср</option>
-            <option value="3">Чт</option>
-            <option value="4">Пт</option>
-            <option value="5">Сб</option>
-            <option value="6">Вс</option>
-          </select>
-          <button class="btn glass purple smallBtn" id="reload">Обновить</button>
-        </div>
-      </div>
+    <button class="btn btn-primary" id="generateTimeSlotsBtn">Создать временные слоты</button>
+  </section>
 
-      <div class="divider"></div>
+  <!-- Time Slots Editor -->
+  <section class="card">
+    <div class="cardTop">
+      <div class="cardTitle">Слоты по времени</div>
+      <button class="btn btn-ghost" id="addTimeSlotBtn">+ Добавить слот</button>
+    </div>
 
-      <div class="slotsList" id="slots"></div>
+    <div id="timeSlotsContainer">
+      <!-- Слоты будут созданы здесь -->
+    </div>
 
-      <div class="divider"></div>
+    <div class="cardFooter">
+      <button class="btn btn-success" id="applyToWeekBtn">Применить ко всей неделе</button>
+      <div class="hint">Это заменит слоты для всех дней недели</div>
+    </div>
+  </section>
+</main>
 
-      <div class="footerBtns">
-        <button class="btn glass green smallBtn" id="saveAll">Сохранить всё</button>
-        <div class="small" id="status"></div>
-      </div>
-    </section>
-  </main>
-
-  <script src="slots.js"></script>
+<script src="/common.js"></script>
+<script src="/slots.js"></script>
 </body>
 </html>

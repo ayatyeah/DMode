@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#0b1020">
+    <link rel="manifest" href="/manifest.json">
+    <link rel="stylesheet" href="/style.css">
+    <title>Расписание - HardPlan</title>
+</head>
+<body>
+<header class="topbar">
+    <a href="/" class="iconBtn" aria-label="Назад">
+        <svg viewBox="0 0 24 24" fill="none">
+            <path d="M19 12H5M12 19l-7-7 7-7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+    </a>
+    <div class="title">
+        <div class="titleMain">Расписание</div>
+        <div class="titleSub">Редактирование недельного плана</div>
+    </div>
+    <button class="iconBtn" id="addSlotBtn" aria-label="Добавить слот">
+        <svg viewBox="0 0 24 24" fill="none">
+            <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+    </button>
+</header>
+
+<main class="app">
+    <!-- Day Selector -->
+    <section class="card">
+        <div class="cardTop">
+            <div class="cardTitle">День недели</div>
+        </div>
+        <div class="daySelector">
+            <select class="select" id="daySelect">
+                <option value="1">Понедельник</option>
+                <option value="2">Вторник</option>
+                <option value="3">Среда</option>
+                <option value="4">Четверг</option>
+                <option value="5">Пятница</option>
+                <option value="6">Суббота</option>
+                <option value="0">Воскресенье</option>
+            </select>
+        </div>
+        <div class="timeSettings">
+            <div class="inputGroup">
+                <label for="dayStart">Начало дня:</label>
+                <input type="time" id="dayStart" class="input" value="06:00">
+            </div>
+            <div class="inputGroup">
+                <label for="dayEnd">Конец дня:</label>
+                <input type="time" id="dayEnd" class="input" value="22:00">
+            </div>
+            <button class="btn btn-ghost" id="applyTimeBtn">Применить ко всем слотам</button>
+        </div>
+    </section>
+
+    <!-- Slots List -->
+    <section class="card">
+        <div class="cardTop">
+            <div class="cardTitle">Слоты на день</div>
+            <button class="btn btn-primary" id="generateSlotsBtn">Сгенерировать слоты</button>
+        </div>
+
+        <div id="slotsList" class="slotsList">
+            <!-- Слоты будут загружены здесь -->
+        </div>
+    </section>
+
+    <!-- Slot Editor Modal -->
+    <div class="modal" id="slotModal" style="display: none;">
+        <div class="modalContent">
+            <div class="modalHeader">
+                <h3 id="modalTitle">Редактировать слот</h3>
+                <button class="iconBtn" id="closeModalBtn">&times;</button>
+            </div>
+
+            <form id="slotForm">
+                <div class="formGroup">
+                    <label for="slotTime">Время:</label>
+                    <input type="time" id="slotTime" class="input" required>
+                </div>
+
+                <div class="formGroup">
+                    <label for="slotDuration">Длительность (минут):</label>
+                    <input type="number" id="slotDuration" class="input" min="15" max="240" value="60" required>
+                </div>
+
+                <div class="formGroup">
+                    <label for="slotPrimary">Основная задача:</label>
+                    <textarea id="slotPrimary" class="input" rows="2" maxlength="200" placeholder="Что нужно сделать"></textarea>
+                </div>
+
+                <div class="formGroup">
+                    <label for="slotAlt">Альтернативная задача (A):</label>
+                    <textarea id="slotAlt" class="input" rows="2" maxlength="200" placeholder="Если основная не подходит"></textarea>
+                </div>
+
+                <div class="formGroup">
+                    <label for="slotTag">Тег:</label>
+                    <input type="text" id="slotTag" class="input" maxlength="20" placeholder="work, study, gym">
+                </div>
+
+                <div class="formGroup">
+                    <label>Тип задачи:</label>
+                    <div class="radioGroup">
+                        <label>
+                            <input type="radio" name="slotType" value="P" checked>
+                            <span>Primary (P)</span>
+                        </label>
+                        <label>
+                            <input type="radio" name="slotType" value="A">
+                            <span>Alternative (A)</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="modalActions">
+                    <button type="button" class="btn btn-danger" id="deleteSlotBtn" style="display: none;">Удалить</button>
+                    <button type="submit" class="btn btn-primary">Сохранить</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</main>
+
+<script src="/common.js"></script>
+<script src="/schedule.js"></script>
+</body>
+</html>

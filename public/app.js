@@ -1,486 +1,480 @@
-const $ = (s)=>document.querySelector(s);
+const $ = (s) => document.querySelector(s);
 
-const MOTIVATION = [
-  { jp:"七転び八起き", romaji:"nanakorobi yaoki", ru:"Семь раз упал, восемь раз поднялся.", meaning:"Упорство важнее идеальных дней. Возвращайся в работу." },
-  { jp:"継続は力なり", romaji:"keizoku wa chikara nari", ru:"Постоянство — это сила.", meaning:"Маленькие шаги каждый день сильнее редких рывков." },
-  { jp:"石の上にも三年", romaji:"ishi no ue ni mo sannen", ru:"Даже на камне сидя — три года.", meaning:"Терпение и время делают невозможное возможным." },
-  { jp:"急がば回れ", romaji:"isogaba maware", ru:"Хочешь быстрее — иди в обход.", meaning:"Спокойно и правильно. Это быстрее, чем паника." },
-  { jp:"千里の道も一歩から", romaji:"senri no michi mo ippo kara", ru:"Путь в тысячу ли начинается с одного шага.", meaning:"Сделай следующий шаг на 10–20 минут." },
-  { jp:"雨降って地固まる", romaji:"ame futte ji katamaru", ru:"После дождя земля крепче.", meaning:"Срыв не проблема, если ты продолжаешь." }
-];
-function pickMotivation(){ return MOTIVATION[Math.floor(Math.random()*MOTIVATION.length)]; }
-
-let toastTimer=null;
-function showToast(reason){
-  const m=pickMotivation();
-  $("#tReason").textContent = reason || "";
-  $("#tJp").textContent = m.jp;
-  $("#tRomaji").textContent = m.romaji;
-  $("#tRu").textContent = m.ru;
-  $("#tMeaning").textContent = m.meaning;
-  $("#toast").classList.add("show");
-  clearTimeout(toastTimer);
-  toastTimer=setTimeout(()=>$("#toast").classList.remove("show"), 6500);
-}
-$("#tX").onclick = ()=>$("#toast").classList.remove("show");
-
-async function api(url, method="GET", body){
-  const res = await fetch(url, {
-    method,
-    headers: body ? { "Content-Type":"application/json" } : undefined,
-    body: body ? JSON.stringify(body) : undefined
-  });
-  const data = await res.json().catch(()=> ({}));
-  if(!res.ok) throw new Error(data.error || "Request failed");
-  return data;
-}
-
-function isoDate(d){
-  const y=d.getFullYear();
-  const m=String(d.getMonth()+1).padStart(2,"0");
-  const dd=String(d.getDate()).padStart(2,"0");
-  return `${y}-${m}-${dd}`;
-}
-function parseISO(iso){ return new Date(iso+"T00:00:00"); }
-function addDays(iso, delta){
-  const d=parseISO(iso);
-  d.setDate(d.getDate()+delta);
-  return isoDate(d);
-}
-const DOW=["Пн","Вт","Ср","Чт","Пт","Сб","Вс"];
-function dowIndex(d){
-  const js=d.getDay();
-  return js===0?6:js-1;
-}
-function fmtDateLine(iso){
-  const d=parseISO(iso);
-  const dd=String(d.getDate()).padStart(2,"0");
-  const mm=String(d.getMonth()+1).padStart(2,"0");
-  const yy=d.getFullYear();
-  return `${DOW[dowIndex(d)]} · ${dd}.${mm}.${yy}`;
-}
-function endTime(start, slotMin){
-  const [h,m]=start.split(":").map(Number);
-  const total=h*60+m+slotMin;
-  const hh=Math.floor(total/60)%24;
-  const mm=total%60;
-  return `${String(hh).padStart(2,"0")}:${String(mm).padStart(2,"0")}`;
-}
-function esc(s){
-  return String(s||"")
-    .replaceAll("&","&amp;")
-    .replaceAll("<","&lt;")
-    .replaceAll(">","&gt;")
-    .replaceAll('"',"&quot;")
-    .replaceAll("'","&#039;");
-}
+const LS = "hardplan_v2";
 
 const state = {
-  me: null,
-  settings: null,
-  iso: isoDate(new Date()),
-  day: null,
-  lastObservedSlotTime: null,
-  currentView: "Today",
-  editing: { time: null }
+  route: "home",
+  drawerOpen: false,
+  editing: { weekday: 1, slotId: null },
+  prefs: { vibe: true, aLimit: 2, defaultDur: 60, dayStart: "06:00" },
+  weeklyTemplate: { "0": [], "1": [], "2": [], "3": [], "4": [], "5": [], "6": [] },
+  log: [] // {date, slotId, type:'P'|'A', action:'done'|'skip', minutes, title, at}
 };
 
-function getNowSlot(){
-  if(!state.day || !state.settings?.autoNow) return null;
-  const now=new Date();
-  const curMin=now.getHours()*60+now.getMinutes();
-  const slotMin=Number(state.settings.slotMin||60);
-  for(const s of state.day.slots){
-    const [h,m]=s.time.split(":").map(Number);
-    const start=h*60+m;
-    const end=start + slotMin;
-    if(curMin>=start && curMin<end) return s;
+function vib(ms=12){ if(state.prefs.vibe && navigator.vibrate) navigator.vibrate(ms); }
+
+function save(){
+  localStorage.setItem(LS, JSON.stringify({
+    route: state.route,
+    prefs: state.prefs,
+    weeklyTemplate: state.weeklyTemplate,
+    log: state.log
+  }));
+}
+function load(){
+  const raw = localStorage.getItem(LS);
+  if(!raw) return false;
+  try{
+    const x = JSON.parse(raw);
+    if(!x) return false;
+    state.route = x.route || "home";
+    state.prefs = x.prefs || state.prefs;
+    state.weeklyTemplate = x.weeklyTemplate || state.weeklyTemplate;
+    state.log = x.log || [];
+    return true;
+  }catch(e){ return false; }
+}
+
+function uid(){ return Math.random().toString(16).slice(2) + Date.now().toString(16); }
+
+function pad2(n){ return String(n).padStart(2,"0"); }
+function todayISO(d=new Date()){
+  return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`;
+}
+function nowHM(d=new Date()){
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+function parseHM(hm){
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(hm).trim());
+  if(!m) return null;
+  const h = Math.max(0, Math.min(23, Number(m[1])));
+  const mm = Math.max(0, Math.min(59, Number(m[2])));
+  return h*60 + mm;
+}
+function fmtHM(totalMin){
+  const h = Math.floor(totalMin/60);
+  const m = totalMin%60;
+  return `${pad2(h)}:${pad2(m)}`;
+}
+
+function weekday(d=new Date()){ return d.getDay(); }
+
+function seed(){
+  const any = Object.values(state.weeklyTemplate).some(arr => arr.length);
+  if(any) return;
+
+  state.weeklyTemplate["1"] = [
+    { id: uid(), start:"09:00", dur:60, type:"P", title:"Учёба: DAA (1 слот)", tag:"универ" },
+    { id: uid(), start:"10:00", dur:60, type:"P", title:"Проект: backend/api (1 слот)", tag:"код" },
+    { id: uid(), start:"11:00", dur:30, type:"A", title:"Мелкие хвосты/почта", tag:"рутина" }
+  ];
+  state.weeklyTemplate["2"] = [
+    { id: uid(), start:"09:00", dur:60, type:"P", title:"Учёба: конспект + задачи", tag:"универ" },
+    { id: uid(), start:"10:00", dur:60, type:"P", title:"Проект: UI/верстка", tag:"код" }
+  ];
+  save();
+}
+
+function daySlots(dateISO){
+  const d = new Date(dateISO + "T00:00:00");
+  const wd = String(d.getDay());
+  const base = (state.weeklyTemplate[wd] || []).slice()
+      .map(s => ({...s}))
+      .sort((a,b) => (parseHM(a.start)||0) - (parseHM(b.start)||0));
+
+  const doneOrSkipIds = new Set(
+      state.log.filter(x => x.date===dateISO && (x.action==="done" || x.action==="skip"))
+          .map(x => x.slotId)
+  );
+
+  return base.filter(s => !doneOrSkipIds.has(s.id));
+}
+
+function pickCurrentAndNext(dateISO){
+  const slots = daySlots(dateISO);
+  const nowMin = parseHM(nowHM());
+  if(nowMin == null) return { current:null, next: slots[0]||null };
+
+  let current = null;
+  for(const s of slots){
+    const st = parseHM(s.start);
+    if(st == null) continue;
+    const end = st + (Number(s.dur)||0);
+    if(nowMin >= st && nowMin < end){ current = s; break; }
   }
-  return null;
-}
 
-function renderHeader(){
-  $("#sub").textContent = state.me ? `@${state.me.user.username} · ${fmtDateLine(state.iso)}` : "—";
-  $("#dateLine").textContent = fmtDateLine(state.iso);
-}
-function renderStats(){
-  $("#pAll").textContent = state.me ? `${state.me.stats.allTime}%` : "0%";
-  $("#streak").textContent = state.me ? String(state.me.stats.streak||0) : "0";
-  $("#pToday").textContent = state.day ? `${state.day.percent}%` : "0%";
-}
-
-function renderNow(){
-  const slot=getNowSlot();
-  if(!slot){
-    $("#nowTime").textContent="—";
-    $("#nowBody").innerHTML = `
-      <div class="emptyBig">Нет активного слота</div>
-      <div class="emptySub">Либо время вне расписания, либо выключено авто “сейчас”.</div>
-    `;
-    $("#nowBtns").hidden=true;
-    return;
+  if(current){
+    const idx = slots.findIndex(x => x.id===current.id);
+    const next = slots[idx+1] || null;
+    return { current, next };
   }
 
-  const p=(slot.primary||"").trim();
-  const a=(slot.alt||"").trim();
-  const tag=(slot.tag||"").trim();
-  const done = slot.done ? `Done: ${slot.done.title}` : (slot.skipped ? "Skipped" : "");
-  const slotMin=Number(state.settings.slotMin||60);
-
-  $("#nowTime").textContent = `${slot.time}–${endTime(slot.time, slotMin)}`;
-  $("#nowBody").innerHTML = `
-    <div class="taskTitle">${esc(p||"—")}</div>
-    <div class="meta">
-      ${tag ? `<span class="badge">#${esc(tag)}</span>` : ``}
-      <span class="badge">${a ? `Alt: ${esc(a)}` : `Alt: —`}</span>
-      ${done ? `<span class="badge">${esc(done)}</span>` : ``}
-    </div>
-    <div class="emptySub">Alt = замена: если сделал альтернативу, приложение попытается свапнуть задачи в этом дне.</div>
-  `;
-
-  $("#nowBtns").hidden=false;
-  $("#donePrimary").onclick = ()=> markDone(slot.time, "primary");
-  $("#doneAlt").onclick = ()=> markDone(slot.time, "alt");
-  $("#skipSlot").onclick = ()=> skip(slot.time);
-  $("#editNow").onclick = ()=> openEdit(slot.time);
+  const upcoming = slots.find(s => (parseHM(s.start)||99999) > nowMin) || null;
+  return { current: upcoming, next: null }; // если сейчас “между”, показываем ближайшую будущую как текущую
 }
 
-function renderList(){
-  const list=$("#list");
-  list.innerHTML="";
-  if(!state.day){
-    list.innerHTML = `<div class="emptySub">Нет данных дня.</div>`;
-    return;
+function doneACount(dateISO){
+  return state.log.filter(x => x.date===dateISO && x.action==="done" && x.type==="A").length;
+}
+
+function progressPercent(dateISO){
+  const d = new Date(dateISO + "T00:00:00");
+  const wd = String(d.getDay());
+  const total = (state.weeklyTemplate[wd] || []).length || 0;
+  if(total===0) return 0;
+  const done = state.log.filter(x => x.date===dateISO && x.action==="done").length;
+  return Math.max(0, Math.min(100, Math.round(done*100/total)));
+}
+
+function streak(){
+  const days = new Set(state.log.filter(x => x.action==="done").map(x => x.date));
+  if(days.size===0) return 0;
+  const today = todayISO();
+  let k = 0;
+  let d = new Date(today + "T00:00:00");
+  while(true){
+    const iso = todayISO(d);
+    if(!days.has(iso)) break;
+    k++;
+    d = new Date(d.getTime() - 86400000);
   }
+  return k;
+}
 
-  const now = getNowSlot();
-  for(const s of state.day.slots){
-    const p=(s.primary||"").trim();
-    const a=(s.alt||"").trim();
-    const tag=(s.tag||"").trim();
-    const isNow = now && now.time===s.time;
+function logAction(slot, action){
+  const date = todayISO();
+  state.log.unshift({
+    date,
+    slotId: slot.id,
+    type: slot.type,
+    action,
+    minutes: Number(slot.dur)||0,
+    title: slot.title,
+    at: Date.now()
+  });
+  save();
+}
 
-    let status = "";
-    if(s.done) status = `✅ ${s.done.title}`;
-    else if(s.skipped) status = "⏭ skipped";
+function setRoute(r){
+  state.route = r;
+  document.querySelectorAll(".page").forEach(p => p.hidden = true);
+  $(`#page-${r}`).hidden = false;
 
-    const row=document.createElement("div");
-    row.className = "slotRow" + (isNow ? " now" : "");
-    row.dataset.time = s.time;
+  document.querySelectorAll(".navBtn").forEach(b => b.classList.toggle("active", b.dataset.route===r));
+  $("#titleSub").textContent = r==="home" ? "Текущая задача" : r==="schedule" ? "Редактор расписания" : r==="analytics" ? "Аналитика" : "Настройки";
+  save();
 
-    row.innerHTML = `
-      <div class="left">
-        <div class="time">${esc(s.time)}</div>
-        <div class="p">${esc(p||"—")}</div>
-        <div class="a">${esc(a ? `Alt: ${a}` : `Alt: —`)}</div>
-        <div class="meta">
-          ${tag ? `<span class="badge">#${esc(tag)}</span>` : ``}
-          ${status ? `<span class="badge">${esc(status)}</span>` : ``}
-        </div>
+  if(r==="schedule") renderSchedule();
+  if(r==="analytics") renderAnalytics();
+  if(r==="settings") renderSettings();
+  if(r==="home") renderHome();
+}
+
+function toggleDrawer(open){
+  state.drawerOpen = open;
+  $("#drawer").classList.toggle("open", open);
+  $("#drawer").setAttribute("aria-hidden", open ? "false" : "true");
+}
+
+function escapeHtml(s){
+  return String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#039;");
+}
+
+function renderHome(){
+  const date = todayISO();
+  const { current, next } = pickCurrentAndNext(date);
+
+  $("#nowClock").textContent = nowHM();
+  $("#miniProgress").textContent = `${progressPercent(date)}%`;
+  $("#miniStreak").textContent = String(streak());
+  const aDone = doneACount(date);
+  $("#miniADone").textContent = `${aDone}/${state.prefs.aLimit}`;
+
+  const nowBox = $("#nowTask");
+  const meta = $("#slotMeta");
+  const nextMeta = $("#nextMeta");
+  const nextBox = $("#nextTask");
+
+  const btnP = $("#btnDoneP");
+  const btnA = $("#btnDoneA");
+  const btnSkip = $("#btnSkip");
+
+  if(!current){
+    meta.textContent = "—";
+    nowBox.innerHTML = `<div class="emptyTitle">Нет задачи</div><div class="emptySub">Добавь слоты в расписание.</div>`;
+    btnP.disabled = true;
+    btnA.disabled = true;
+    btnSkip.disabled = true;
+  }else{
+    const st = parseHM(current.start) ?? 0;
+    meta.textContent = `${current.start} · ${current.dur}м · ${current.type}${current.tag ? ` · #${current.tag}` : ""}`;
+    nowBox.innerHTML = `
+      <div class="taskTitle">${escapeHtml(current.title)}</div>
+      <div class="taskMeta">
+        <span class="badge">${current.type}</span>
+        <span class="badge">${escapeHtml(current.start)}–${fmtHM(st + Number(current.dur||0))}</span>
+        <span class="badge">${current.dur}m</span>
+        ${current.tag ? `<span class="badge">#${escapeHtml(current.tag)}</span>` : ``}
       </div>
-      <div class="right">
-        <button class="miniBtn green" data-act="p">P</button>
-        <button class="miniBtn blue" data-act="a">A</button>
-        <button class="miniBtn red" data-act="s">S</button>
-      </div>
     `;
-    list.appendChild(row);
+    btnP.disabled = false;
+    btnSkip.disabled = false;
+
+    const limitHit = aDone >= state.prefs.aLimit;
+    btnA.disabled = limitHit || current.type!=="A";
   }
 
-  list.onclick = (e)=>{
-    const row = e.target.closest(".slotRow");
-    const actBtn = e.target.closest("[data-act]");
-    if(!row) return;
+  if(next){
+    nextMeta.textContent = `${next.start} · ${next.dur}м · ${next.type}${next.tag ? ` · #${next.tag}` : ""}`;
+    nextBox.textContent = next.title;
+  }else{
+    nextMeta.textContent = "—";
+    nextBox.textContent = "—";
+  }
 
-    const time = row.dataset.time;
-
-    if(!actBtn){
-      openEdit(time);
-      return;
-    }
-
-    const act = actBtn.dataset.act;
-    if(act==="p") markDone(time,"primary");
-    if(act==="a") markDone(time,"alt");
-    if(act==="s") skip(time);
+  btnP.onclick = () => {
+    if(!current) return;
+    vib(20);
+    logAction(current, "done");
+    renderHome(); // сразу следующая
+  };
+  btnA.onclick = () => {
+    if(!current) return;
+    const aDoneNow = doneACount(todayISO());
+    if(aDoneNow >= state.prefs.aLimit) return;
+    if(current.type !== "A") return;
+    vib(20);
+    logAction(current, "done");
+    renderHome();
+  };
+  btnSkip.onclick = () => {
+    if(!current) return;
+    vib(12);
+    logAction(current, "skip");
+    renderHome();
   };
 }
 
-function setView(v){
-  state.currentView=v;
-  $("#viewToday").hidden = v!=="Today";
-  $("#viewWeek").hidden = v!=="Week";
-  $("#viewAnalytics").hidden = v!=="Analytics";
-  $("#viewSettings").hidden = v!=="Settings";
+function renderSchedule(){
+  $("#inpDayStart").value = state.prefs.dayStart;
+  $("#selWeekday").value = String(state.editing.weekday);
 
-  document.querySelectorAll(".navBtn").forEach(b=>{
-    b.classList.toggle("active", b.dataset.view===v);
-  });
-}
+  const wd = String(state.editing.weekday);
+  const slots = (state.weeklyTemplate[wd] || []).slice()
+      .sort((a,b) => (parseHM(a.start)||0) - (parseHM(b.start)||0));
 
-async function loadAll(){
-  $("#msg").textContent = "";
-  state.me = await api("/api/me");
-  state.settings = (await api("/api/settings")).settings;
-  state.day = await api(`/api/day/${state.iso}`);
-
-  renderHeader();
-  renderStats();
-  renderNow();
-  renderList();
-
-  await renderWeek();
-  await renderAnalytics();
-  renderSettingsFields();
-}
-
-async function reloadDay(){
-  state.day = await api(`/api/day/${state.iso}`);
-  renderStats();
-  renderNow();
-  renderList();
-}
-
-async function refreshMeStats(){
-  state.me = await api("/api/me");
-  renderStats();
-}
-
-async function markDone(time, choice){
-  try{
-    const r = await api(`/api/day/${state.iso}/done`, "POST", { time, choice });
-    state.day.percent = r.percent;
-    await refreshMeStats();
-    await reloadDay();
-    showToast(choice==="alt" ? "Alt done. Норм. Дальше не ной." : "Done. Так и надо.");
-  }catch(e){
-    $("#msg").textContent = e.message;
-  }
-}
-
-async function skip(time){
-  try{
-    const r = await api(`/api/day/${state.iso}/skip`, "POST", { time });
-    state.day.percent = r.percent;
-    await reloadDay();
-    showToast("Слот скипнут. Следующий делай.");
-  }catch(e){
-    $("#msg").textContent = e.message;
-  }
-}
-
-function monitorMiss(){
-  if(!state.settings?.autoNow) return;
-  const nowSlot = getNowSlot();
-  const currentTime = nowSlot ? nowSlot.time : null;
-
-  if(state.lastObservedSlotTime === null){
-    state.lastObservedSlotTime = currentTime;
+  const list = $("#slotsList");
+  if(!slots.length){
+    list.innerHTML = `<div class="slot"><div><div class="slotTitle">Пусто</div><div class="slotMeta">Нажми “+ Слот”.</div></div></div>`;
     return;
   }
 
-  if(currentTime !== state.lastObservedSlotTime){
-    const prev = (state.day?.slots||[]).find(s => s.time === state.lastObservedSlotTime);
-    if(prev){
-      const hasTask = ((prev.primary||prev.alt)||"").trim().length > 0;
-      const missed = hasTask && !prev.done && !prev.skipped;
-      if(missed){
-        showToast(`Слот ${prev.time} прошёл без выполнения. Не геройствуй, просто делай следующий.`);
-      }
-    }
-    state.lastObservedSlotTime = currentTime;
+  list.innerHTML = slots.map(s => `
+    <div class="slot" data-slot="${s.id}">
+      <div>
+        <div class="slotTitle">${escapeHtml(s.title)}</div>
+        <div class="slotMeta">
+          <span class="badge">${escapeHtml(s.start)}</span>
+          <span class="badge">${s.dur}m</span>
+          <span class="badge">${s.type}</span>
+          ${s.tag ? `<span class="badge">#${escapeHtml(s.tag)}</span>` : ``}
+        </div>
+      </div>
+      <button class="btn ghost small" data-edit="${s.id}">Edit</button>
+    </div>
+  `).join("");
+
+  list.onclick = (e) => {
+    const b = e.target.closest("[data-edit]");
+    if(!b) return;
+    const id = b.getAttribute("data-edit");
+    openSlotSheet(id);
+  };
+}
+
+function openSlotSheet(slotId){
+  const wd = String(state.editing.weekday);
+  const slots = state.weeklyTemplate[wd] || [];
+  const slot = slots.find(x => x.id===slotId) || null;
+
+  state.editing.slotId = slotId;
+
+  $("#sheetTitle").textContent = slot ? "Редактировать слот" : "Новый слот";
+  $("#slotTitle").value = slot ? slot.title : "";
+  $("#slotStart").value = slot ? slot.start : state.prefs.dayStart;
+  $("#slotDur").value = String(slot ? slot.dur : state.prefs.defaultDur);
+  $("#slotType").value = slot ? slot.type : "P";
+  $("#slotTag").value = slot ? (slot.tag||"") : "";
+
+  $("#btnDeleteSlot").style.display = slot ? "block" : "none";
+
+  $("#sheetSlot").showModal();
+
+  $("#btnDeleteSlot").onclick = () => {
+    const i = slots.findIndex(x => x.id===slotId);
+    if(i>=0) slots.splice(i,1);
+    state.weeklyTemplate[wd] = slots;
+    save();
+    $("#sheetSlot").close();
+    renderSchedule();
+    vib(15);
+  };
+}
+
+function saveSlotFromSheet(){
+  const wd = String(state.editing.weekday);
+  const slots = state.weeklyTemplate[wd] || [];
+
+  const title = $("#slotTitle").value.trim();
+  const start = $("#slotStart").value.trim();
+  const dur = Number(String($("#slotDur").value).replace(/[^\d]/g,"")) || state.prefs.defaultDur;
+  const type = $("#slotType").value;
+  const tag = $("#slotTag").value.trim().replace(/^#/,"");
+
+  const st = parseHM(start);
+  if(!title || st==null) return;
+
+  const id = state.editing.slotId || uid();
+  const existing = slots.find(x => x.id===id);
+
+  const payload = { id, title, start: fmtHM(st), dur: Math.max(5, Math.min(240, dur)), type, tag };
+
+  if(existing){
+    Object.assign(existing, payload);
+  }else{
+    slots.push(payload);
   }
+
+  state.weeklyTemplate[wd] = slots;
+  save();
+  $("#sheetSlot").close();
+  renderSchedule();
+  vib(20);
 }
 
-/* ===== Edit modal ===== */
-function fillTimeOptions(){
-  const sel=$("#editTime");
-  sel.innerHTML="";
-  for(const s of (state.day?.slots||[])){
-    const opt=document.createElement("option");
-    opt.value=s.time;
-    opt.textContent=s.time;
-    sel.appendChild(opt);
+function renderSettings(){
+  $("#inpALimit").value = String(state.prefs.aLimit);
+  $("#inpDefaultDur").value = String(state.prefs.defaultDur);
+  $("#togVibe").checked = !!state.prefs.vibe;
+}
+
+function renderAnalytics(){
+  const date = todayISO();
+  $("#anaSub").textContent = `Сегодня: ${progressPercent(date)}% · стрик ${streak()}`;
+
+  const ctx = $("#chart").getContext("2d");
+  const days = [];
+  for(let i=6;i>=0;i--){
+    const d = new Date(Date.now() - i*86400000);
+    const iso = todayISO(d);
+    const pct = progressPercent(iso);
+    days.push({iso, pct});
   }
-}
-function openEdit(time){
-  fillTimeOptions();
-  state.editing.time = time;
 
-  const slot = (state.day?.slots||[]).find(s=>s.time===time) || null;
+  ctx.clearRect(0,0,600,280);
+  ctx.fillStyle = "rgba(255,255,255,.08)";
+  ctx.fillRect(0,0,600,280);
 
-  $("#editTitle").textContent = `Task @ ${time}`;
-  $("#editTime").value = time;
-
-  $("#editPrimary").value = slot ? (slot.primary||"") : "";
-  $("#editAlt").value = slot ? (slot.alt||"") : "";
-  $("#editTag").value = slot ? (slot.tag||"") : "";
-
-  $("#editApply").value = "day";
-
-  $("#modalEdit").showModal();
-}
-
-async function saveEdit(){
-  const time = $("#editTime").value;
-  const apply = $("#editApply").value;
-  const primary = $("#editPrimary").value;
-  const alt = $("#editAlt").value;
-  const tag = $("#editTag").value;
-
-  try{
-    if(apply==="day"){
-      await api(`/api/day/${state.iso}/slot`, "PUT", { time, primary, alt, tag });
-      showToast("Сохранено для этой даты.");
-    }else{
-      const d = parseISO(state.iso);
-      const dow = dowIndex(d);
-      await api(`/api/week-template/${dow}/${encodeURIComponent(time)}`, "PUT", { primary, alt, tag });
-      showToast("Сохранено в шаблон недели.");
-    }
-
-    $("#modalEdit").close();
-    await reloadDay();
-  }catch(e){
-    $("#msg").textContent = e.message;
-  }
-}
-
-async function clearEdit(){
-  $("#editPrimary").value="";
-  $("#editAlt").value="";
-  $("#editTag").value="";
-  await saveEdit();
-}
-
-/* ===== Week & Analytics ===== */
-async function renderWeek(){
-  const base=parseISO(state.iso);
-  const curDow=dowIndex(base);
-  const monday=new Date(base);
-  monday.setDate(base.getDate()-curDow);
-
-  const grid=$("#weekGrid");
-  grid.innerHTML="";
-
+  // simple bars (без библиотек, без жирных лагов)
+  const barW = 600 / 7;
   for(let i=0;i<7;i++){
-    const d=new Date(monday);
-    d.setDate(monday.getDate()+i);
-    const iso=isoDate(d);
-    let percent=0;
-    try{
-      const day = await api(`/api/day/${iso}`);
-      percent = day.percent || 0;
-    }catch{}
+    const h = Math.round((days[i].pct/100)*220);
+    const x = i*barW + 10;
+    const y = 260 - h;
+    ctx.fillStyle = "rgba(124,92,255,.65)";
+    ctx.fillRect(x, y, barW-20, h);
+    ctx.fillStyle = "rgba(255,255,255,.75)";
+    ctx.font = "12px system-ui";
+    ctx.fillText(String(days[i].pct)+"%", x, y-6);
+    ctx.fillStyle = "rgba(255,255,255,.55)";
+    ctx.fillText(days[i].iso.slice(5), x, 275);
+  }
 
-    const box=document.createElement("button");
-    box.className="weekCard";
-    box.innerHTML = `<div class="wkTop"><b>${DOW[i]}</b><span>${fmtDateLine(iso).split("·")[1].trim()}</span></div>
-                     <div class="wkP">${percent}%</div>`;
-    box.onclick = async ()=>{
-      state.iso = iso;
-      state.lastObservedSlotTime=null;
-      await loadAll();
-      setView("Today");
-    };
-    grid.appendChild(box);
+  const list = $("#historyList");
+  const items = state.log.slice(0, 30);
+  if(!items.length){
+    list.innerHTML = `<div class="slot"><div><div class="slotTitle">История пустая</div><div class="slotMeta">Сделай хоть что-то.</div></div></div>`;
+    return;
+  }
+
+  list.innerHTML = items.map(x => `
+    <div class="slot">
+      <div>
+        <div class="slotTitle">${escapeHtml(x.title)}</div>
+        <div class="slotMeta">
+          <span class="badge">${x.date}</span>
+          <span class="badge">${x.action}</span>
+          <span class="badge">${x.type}</span>
+          <span class="badge">${x.minutes}m</span>
+        </div>
+      </div>
+    </div>
+  `).join("");
+}
+
+function wire(){
+  $("#btnMenu").onclick = () => { vib(10); toggleDrawer(true); };
+  $("#btnCloseDrawer").onclick = () => toggleDrawer(false);
+  $("#drawer").onclick = (e) => { if(e.target.id==="drawer") toggleDrawer(false); };
+
+  document.querySelectorAll(".drawerLink").forEach(b => {
+    b.onclick = () => { vib(10); toggleDrawer(false); setRoute(b.dataset.route); };
+  });
+
+  document.querySelectorAll(".navBtn").forEach(b => {
+    b.onclick = () => { vib(10); setRoute(b.dataset.route); };
+  });
+
+  $("#selWeekday").onchange = () => {
+    state.editing.weekday = Number($("#selWeekday").value);
+    save();
+    renderSchedule();
+  };
+
+  $("#inpDayStart").onchange = () => {
+    const hm = $("#inpDayStart").value.trim();
+    const m = parseHM(hm);
+    if(m==null) return;
+    state.prefs.dayStart = fmtHM(m);
+    save();
+    renderSchedule();
+  };
+
+  $("#btnAddSlot").onclick = () => {
+    state.editing.slotId = null;
+    openSlotSheet(null);
+  };
+
+  $("#formSlot").addEventListener("submit", (e) => {
+    e.preventDefault();
+    saveSlotFromSheet();
+  });
+
+  $("#btnSaveSettings").onclick = () => {
+    state.prefs.aLimit = Math.max(0, Math.min(10, Number(String($("#inpALimit").value).replace(/[^\d]/g,"")) || 2));
+    state.prefs.defaultDur = Math.max(5, Math.min(240, Number(String($("#inpDefaultDur").value).replace(/[^\d]/g,"")) || 60));
+    state.prefs.vibe = $("#togVibe").checked;
+    save();
+    vib(20);
+    setRoute("home");
+  };
+
+  // лёгкий “тик” только для часов на хедере и автоподхвата текущего слота
+  setInterval(() => {
+    if(state.route==="home") renderHome();
+    $("#nowClock").textContent = nowHM();
+  }, 15000);
+
+  if("serviceWorker" in navigator){
+    navigator.serviceWorker.register("sw.js").catch(()=>{});
   }
 }
 
-async function renderAnalytics(){
-  const h = await api("/api/history");
-  const lines = (h.last14||[]).slice().reverse().map(x =>
-    `<div class="histRow"><span>${esc(x.iso)}</span><b>${esc(x.percent)}%</b></div>`
-  ).join("");
-  $("#historyBoxInline").innerHTML = `
-    <div class="small">Последние 14 дней</div>
-    <div class="histBox">${lines || `<div class="emptySub">Пока пусто. Начни делать.</div>`}</div>
-    <div class="divider"></div>
-    <div class="small">All time: <b>${esc(h.allTime)}%</b> · Streak: <b>${esc(h.streak)}</b></div>
-  `;
+function boot(){
+  load();
+  seed();
+  wire();
+  setRoute(state.route || "home");
+  $("#nowClock").textContent = nowHM();
 }
-
-function renderSettingsFields(){
-  if(!state.settings) return;
-  $("#setStart2").value = String(state.settings.startHour);
-  $("#setEnd2").value = String(state.settings.endHour);
-  $("#setSlotMin2").value = String(state.settings.slotMin);
-  $("#setAutoNow2").value = String(!!state.settings.autoNow);
-}
-
-async function saveSettings2(){
-  try{
-    await api("/api/settings","PUT",{
-      startHour: $("#setStart2").value,
-      endHour: $("#setEnd2").value,
-      slotMin: $("#setSlotMin2").value,
-      autoNow: $("#setAutoNow2").value === "true"
-    });
-    showToast("Настройки сохранены. Сетка слотов обновлена.");
-    state.settings = (await api("/api/settings")).settings;
-    state.lastObservedSlotTime = null;
-    await loadAll();
-  }catch(e){
-    $("#msg").textContent = e.message;
-  }
-}
-
-/* ===== UI hooks ===== */
-$("#btnToday").onclick = async ()=>{
-  state.iso = isoDate(new Date());
-  state.lastObservedSlotTime = null;
-  await loadAll().catch(()=>location.href="/");
-};
-$("#btnPrev").onclick = async ()=>{
-  state.iso = addDays(state.iso, -1);
-  state.lastObservedSlotTime = null;
-  await loadAll().catch(()=>location.href="/");
-};
-$("#btnNext").onclick = async ()=>{
-  state.iso = addDays(state.iso, +1);
-  state.lastObservedSlotTime = null;
-  await loadAll().catch(()=>location.href="/");
-};
-
-$("#openSlots").onclick = ()=> location.href="/slots.html";
-$("#openSettings").onclick = ()=> setView("Settings");
-
-$("#openHistory").onclick = ()=> setView("Analytics");
-
-$("#logout").onclick = async ()=>{
-  try{ await api("/api/logout","POST"); }catch{}
-  location.href="/";
-};
-
-$("#fabAdd").onclick = ()=>{
-  const now = getNowSlot();
-  const t = now ? now.time : (state.day?.slots?.[0]?.time || "09:00");
-  openEdit(t);
-};
-
-document.querySelectorAll(".navBtn").forEach(b=>{
-  b.onclick = ()=> setView(b.dataset.view);
-});
-
-$("#saveTask").onclick = (e)=>{ e.preventDefault(); saveEdit(); };
-$("#clearTask").onclick = (e)=>{ e.preventDefault(); clearEdit(); };
-
-$("#saveSettings2").onclick = (e)=>{ e.preventDefault(); saveSettings2(); };
-
-(async ()=>{
-  try{
-    await loadAll();
-    setView("Today");
-
-    setInterval(async ()=>{
-      try{
-        await reloadDay();
-        monitorMiss();
-      }catch{
-        location.href="/";
-      }
-    }, 30000);
-  }catch{
-    location.href="/";
-  }
-})();
+boot();

@@ -1,197 +1,312 @@
-const $ = (s)=>document.querySelector(s);
-
-async function api(url, method="GET", body){
-  const res = await fetch(url, {
-    method,
-    headers: body ? { "Content-Type":"application/json" } : undefined,
-    body: body ? JSON.stringify(body) : undefined
-  });
-  const data = await res.json().catch(()=> ({}));
-  if(!res.ok) throw new Error(data.error || "Request failed");
-  return data;
-}
-
-let state = {
-  dow: 0,
-  template: null,
-  dirty: new Set()
-};
-
-function esc(s){
-  return String(s||"")
-    .replaceAll("&","&amp;")
-    .replaceAll("<","&lt;")
-    .replaceAll(">","&gt;")
-    .replaceAll('"',"&quot;")
-    .replaceAll("'","&#039;");
-}
-
-function setStatus(t, bad=false){
-  const el=$("#status");
-  el.textContent=t||"";
-  el.style.color = bad ? "rgba(255,190,190,.9)" : "rgba(255,255,255,.65)";
-}
-
-function rowHTML(slot){
-  const time = slot.time;
-  const p = slot.primary || "";
-  const a = slot.alt || "";
-  const tag = (slot.tag || "").replace(/^#/, "");
-
-  return `
-    <div class="slotCard" data-time="${esc(time)}">
-      <div class="slotHead">
-        <div class="slotTime">${esc(time)}</div>
-        <div class="slotActions">
-          <button class="miniBtn" data-act="up" title="Вверх">↑</button>
-          <button class="miniBtn" data-act="down" title="Вниз">↓</button>
-          <button class="miniBtn red" data-act="clear" title="Очистить">✕</button>
-        </div>
-      </div>
-
-      <div class="slotBody">
-        <label class="label" style="gap:6px">
-          <span>Primary</span>
-          <input class="input slotInput" data-field="primary" value="${esc(p)}" maxlength="90" placeholder="Что делать в этот час" />
-        </label>
-
-        <label class="label" style="gap:6px">
-          <span>Alternative</span>
-          <input class="input slotInput" data-field="alt" value="${esc(a)}" maxlength="90" placeholder="Если primary не идёт" />
-        </label>
-
-        <label class="label" style="gap:6px">
-          <span>Tag</span>
-          <input class="input slotInput" data-field="tag" value="${esc(tag)}" maxlength="20" placeholder="code / uni / gym" />
-        </label>
-
-        <button class="btn glass green smallBtn slotSave" data-act="save">Save</button>
-      </div>
-    </div>
-  `;
-}
-
-function render(){
-  const box=$("#slots");
-  box.innerHTML = "";
-  if(!state.template?.slots?.length){
-    box.innerHTML = `<div class="emptySub">Пусто. Проверь настройки слотов.</div>`;
-    return;
+class SlotsEditor {
+  constructor() {
+    this.currentDay = new Date().getDay();
+    this.timeSlots = [];
+    this.init();
   }
-  box.innerHTML = state.template.slots.map(rowHTML).join("");
-}
 
-function findSlot(time){
-  return state.template.slots.find(s => s.time === time);
-}
+  async init() {
+    await Store.load();
 
-async function load(){
-  setStatus("");
-  const dow = Number($("#dow").value);
-  state.dow = dow;
+    this.elements = {
+      slotDaySelect: document.getElementById('slotDaySelect'),
+      slotStartTime: document.getElementById('slotStartTime'),
+      slotEndTime: document.getElementById('slotEndTime'),
+      generateTimeSlotsBtn: document.getElementById('generateTimeSlotsBtn'),
+      timeSlotsContainer: document.getElementById('timeSlotsContainer'),
+      addTimeSlotBtn: document.getElementById('addTimeSlotBtn'),
+      applyToWeekBtn: document.getElementById('applyToWeekBtn'),
+      saveAllBtn: document.getElementById('saveAllBtn')
+    };
 
-  const t = await api(`/api/week-template/${dow}`);
-  state.template = t.template;
-  state.dirty.clear();
-  render();
-}
-
-async function saveOne(time){
-  const slot = findSlot(time);
-  if(!slot) return;
-
-  await api(`/api/week-template/${state.dow}/${encodeURIComponent(time)}`, "PUT", {
-    primary: slot.primary || "",
-    alt: slot.alt || "",
-    tag: slot.tag || ""
-  });
-
-  state.dirty.delete(time);
-  setStatus(`Сохранено: ${time}`);
-}
-
-async function saveAll(){
-  if(state.dirty.size===0){
-    setStatus("Нет изменений.");
-    return;
+    this.setupEvents();
+    this.loadDay(this.currentDay);
   }
-  const times = Array.from(state.dirty);
-  for(const time of times){
-    await saveOne(time);
+
+  setupEvents() {
+    // Выбор дня
+    this.elements.slotDaySelect.value = this.currentDay;
+    this.elements.slotDaySelect.addEventListener('change', (e) => {
+      this.loadDay(parseInt(e.target.value));
+    });
+
+    // Генерация слотов
+    this.elements.generateTimeSlotsBtn.addEventListener('click', () => {
+      this.generateTimeSlots();
+    });
+
+    // Добавить слот
+    this.elements.addTimeSlotBtn.addEventListener('click', () => {
+      this.addTimeSlot();
+    });
+
+    // Применить ко всей неделе
+    this.elements.applyToWeekBtn.addEventListener('click', () => {
+      this.applyToWholeWeek();
+    });
+
+    // Сохранить всё
+    this.elements.saveAllBtn.addEventListener('click', async () => {
+      await this.saveAll();
+      alert('Все слоты сохранены!');
+    });
   }
-  setStatus("Сохранено всё.");
-}
 
-function swap(i,j){
-  const arr = state.template.slots;
-  if(i<0 || j<0 || i>=arr.length || j>=arr.length) return;
-  const tmp = arr[i]; arr[i]=arr[j]; arr[j]=tmp;
-  render();
-}
+  async loadDay(day) {
+    this.currentDay = day;
+    const store = Store.get();
 
-$("#slots").addEventListener("input", (e)=>{
-  const card = e.target.closest(".slotCard");
-  const input = e.target.closest(".slotInput");
-  if(!card || !input) return;
+    // Загружаем существующие слоты
+    this.timeSlots = store.weeklyTemplate[day.toString()] || [];
 
-  const time = card.dataset.time;
-  const field = input.dataset.field;
-  const slot = findSlot(time);
-  if(!slot) return;
+    // Загружаем время дня
+    const prefs = store.prefs;
+    this.elements.slotStartTime.value = prefs.dayStart || '06:00';
+    this.elements.slotEndTime.value = prefs.dayEnd || '22:00';
 
-  if(field==="primary") slot.primary = input.value;
-  if(field==="alt") slot.alt = input.value;
-  if(field==="tag") slot.tag = input.value.replace(/^#/, "");
+    this.renderTimeSlots();
+  }
 
-  state.dirty.add(time);
-  setStatus(`Изменено (не сохранено): ${time}`);
-});
-
-$("#slots").addEventListener("click", async (e)=>{
-  const card = e.target.closest(".slotCard");
-  const btn = e.target.closest("[data-act]");
-  if(!card || !btn) return;
-
-  const time = card.dataset.time;
-  const act = btn.dataset.act;
-
-  try{
-    if(act==="save"){
-      await saveOne(time);
-      return;
-    }
-    if(act==="clear"){
-      const slot=findSlot(time);
-      slot.primary=""; slot.alt=""; slot.tag="";
-      state.dirty.add(time);
-      render();
-      setStatus(`Очищено (не сохранено): ${time}`);
+  renderTimeSlots() {
+    if (this.timeSlots.length === 0) {
+      this.elements.timeSlotsContainer.innerHTML = `
+                <div class="emptyState">
+                    <div class="emptyIcon">⏰</div>
+                    <div class="emptyTitle">Нет слотов</div>
+                    <div class="emptySubtitle">Создайте временные слоты</div>
+                </div>
+            `;
       return;
     }
 
-    const idx = state.template.slots.findIndex(s=>s.time===time);
-    if(act==="up") swap(idx, idx-1);
-    if(act==="down") swap(idx, idx+1);
-  }catch(err){
-    setStatus(err.message, true);
+    // Сортируем по времени
+    const sortedSlots = [...this.timeSlots].sort((a, b) => {
+      return U.parseHM(a.time) - U.parseHM(b.time);
+    });
+
+    let html = '';
+
+    sortedSlots.forEach((slot, index) => {
+      html += this.createSlotHTML(slot, index);
+    });
+
+    this.elements.timeSlotsContainer.innerHTML = html;
+
+    // Добавляем обработчики событий
+    this.attachSlotEventListeners();
   }
+
+  createSlotHTML(slot, index) {
+    return `
+            <div class="timeSlot" data-index="${index}">
+                <input type="time" class="input timeInput" value="${slot.time}" data-field="time">
+                <input type="text" class="input taskInput" 
+                       placeholder="Основная задача" 
+                       value="${U.escapeHTML(slot.primary || '')}"
+                       data-field="primary">
+                <input type="text" class="input taskInput" 
+                       placeholder="Альтернатива (A)" 
+                       value="${U.escapeHTML(slot.alt || '')}"
+                       data-field="alt">
+                <input type="number" class="input durationInput" 
+                       min="15" max="240" value="${slot.dur || 60}"
+                       data-field="dur">
+                <select class="select typeSelect" data-field="type">
+                    <option value="P" ${slot.type === 'A' ? '' : 'selected'}>P</option>
+                    <option value="A" ${slot.type === 'A' ? 'selected' : ''}>A</option>
+                </select>
+                <input type="text" class="input" 
+                       placeholder="Тег" 
+                       value="${U.escapeHTML(slot.tag || '')}"
+                       data-field="tag"
+                       style="width: 80px;">
+                <div class="slotActions">
+                    <button class="btn btn-ghost deleteSlotBtn" data-index="${index}">🗑️</button>
+                    <button class="btn btn-ghost moveUpBtn" data-index="${index}">↑</button>
+                    <button class="btn btn-ghost moveDownBtn" data-index="${index}">↓</button>
+                </div>
+            </div>
+        `;
+  }
+
+  attachSlotEventListeners() {
+    // Удаление слотов
+    document.querySelectorAll('.deleteSlotBtn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const index = parseInt(e.target.closest('.timeSlot').dataset.index);
+        this.deleteSlot(index);
+      });
+    });
+
+    // Перемещение вверх/вниз
+    document.querySelectorAll('.moveUpBtn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const index = parseInt(e.target.closest('.timeSlot').dataset.index);
+        this.moveSlot(index, -1);
+      });
+    });
+
+    document.querySelectorAll('.moveDownBtn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const index = parseInt(e.target.closest('.timeSlot').dataset.index);
+        this.moveSlot(index, 1);
+      });
+    });
+
+    // Изменение полей
+    document.querySelectorAll('.timeSlot input, .timeSlot select').forEach(input => {
+      input.addEventListener('change', (e) => {
+        const slotElement = e.target.closest('.timeSlot');
+        const index = parseInt(slotElement.dataset.index);
+        const field = e.target.dataset.field;
+        const value = e.target.value;
+
+        this.updateSlotField(index, field, value);
+      });
+    });
+  }
+
+  generateTimeSlots() {
+    const startTime = U.parseHM(this.elements.slotStartTime.value);
+    const endTime = U.parseHM(this.elements.slotEndTime.value);
+    const defaultDuration = Store.get().prefs.defaultDur || 60;
+
+    if (startTime === null || endTime === null || startTime >= endTime) {
+      alert('Некорректное время начала/окончания дня');
+      return;
+    }
+
+    this.timeSlots = [];
+    let currentTime = startTime;
+
+    while (currentTime < endTime) {
+      const slot = {
+        id: U.generateId(),
+        time: U.formatHM(currentTime),
+        dur: defaultDuration,
+        primary: '',
+        alt: '',
+        tag: '',
+        type: 'P'
+      };
+
+      this.timeSlots.push(slot);
+      currentTime += defaultDuration;
+
+      // Добавляем перерыв
+      if (currentTime < endTime) {
+        currentTime += 5;
+      }
+    }
+
+    this.renderTimeSlots();
+    alert(`Создано ${this.timeSlots.length} слотов`);
+  }
+
+  addTimeSlot() {
+    const newSlot = {
+      id: U.generateId(),
+      time: '09:00',
+      dur: 60,
+      primary: '',
+      alt: '',
+      tag: '',
+      type: 'P'
+    };
+
+    this.timeSlots.push(newSlot);
+    this.renderTimeSlots();
+
+    // Прокручиваем к последнему слоту
+    const lastSlot = this.elements.timeSlotsContainer.lastElementChild;
+    if (lastSlot) {
+      lastSlot.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }
+
+  deleteSlot(index) {
+    if (confirm('Удалить этот слот?')) {
+      this.timeSlots.splice(index, 1);
+      this.renderTimeSlots();
+    }
+  }
+
+  moveSlot(index, direction) {
+    if (direction < 0 && index > 0) {
+      // Вверх
+      [this.timeSlots[index], this.timeSlots[index - 1]] =
+          [this.timeSlots[index - 1], this.timeSlots[index]];
+      this.renderTimeSlots();
+    } else if (direction > 0 && index < this.timeSlots.length - 1) {
+      // Вниз
+      [this.timeSlots[index], this.timeSlots[index + 1]] =
+          [this.timeSlots[index + 1], this.timeSlots[index]];
+      this.renderTimeSlots();
+    }
+  }
+
+  updateSlotField(index, field, value) {
+    if (index >= 0 && index < this.timeSlots.length) {
+      this.timeSlots[index][field] = value;
+
+      // Автосохранение при изменении времени
+      if (field === 'time' && value) {
+        const isValid = U.parseHM(value) !== null;
+        if (isValid) {
+          setTimeout(() => this.saveDay(), 1000);
+        }
+      }
+    }
+  }
+
+  async saveDay() {
+    // Сортируем по времени перед сохранением
+    const sortedSlots = [...this.timeSlots].sort((a, b) => {
+      return U.parseHM(a.time) - U.parseHM(b.time);
+    });
+
+    await Store.update(current => ({
+      ...current,
+      weeklyTemplate: {
+        ...current.weeklyTemplate,
+        [this.currentDay]: sortedSlots
+      }
+    }));
+  }
+
+  async saveAll() {
+    await this.saveDay();
+  }
+
+  async applyToWholeWeek() {
+    if (!confirm('Это заменит слоты для ВСЕХ дней недели. Продолжить?')) {
+      return;
+    }
+
+    // Сортируем текущие слоты
+    const sortedSlots = [...this.timeSlots].sort((a, b) => {
+      return U.parseHM(a.time) - U.parseHM(b.time);
+    });
+
+    // Применяем ко всем дням
+    const weeklyTemplate = {};
+    for (let i = 0; i < 7; i++) {
+      weeklyTemplate[i.toString()] = sortedSlots.map(slot => ({
+        ...slot,
+        id: U.generateId() // Новый ID для каждого дня
+      }));
+    }
+
+    await Store.update(current => ({
+      ...current,
+      weeklyTemplate
+    }));
+
+    alert('Слоты применены ко всей неделе!');
+  }
+}
+
+// Запуск редактора слотов
+document.addEventListener('DOMContentLoaded', () => {
+  new SlotsEditor();
 });
-
-$("#reload").onclick = ()=> load().catch(e=>setStatus(e.message,true));
-$("#saveAll").onclick = ()=> saveAll().catch(e=>setStatus(e.message,true));
-
-$("#back").onclick = ()=> location.href="/app.html";
-
-$("#logout").onclick = async ()=>{
-  try{ await api("/api/logout","POST"); }catch{}
-  location.href="/";
-};
-
-(async ()=>{
-  try{
-    await api("/api/me"); // проверка сессии
-    await load();
-  }catch{
-    location.href="/";
-  }
-})();

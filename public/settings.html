@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#0b1020">
+    <link rel="manifest" href="/manifest.json">
+    <link rel="stylesheet" href="/style.css">
+    <title>Настройки - HardPlan</title>
+</head>
+<body>
+<header class="topbar">
+    <a href="/" class="iconBtn" aria-label="Назад">
+        <svg viewBox="0 0 24 24" fill="none">
+            <path d="M19 12H5M12 19l-7-7 7-7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+    </a>
+    <div class="title">
+        <div class="titleMain">Настройки</div>
+        <div class="titleSub">Персонализация приложения</div>
+    </div>
+</header>
+
+<main class="app">
+    <!-- General Settings -->
+    <section class="card">
+        <div class="cardTop">
+            <div class="cardTitle">Основные настройки</div>
+        </div>
+
+        <div class="formGroup">
+            <label for="aLimit">Лимит A-задач в день:</label>
+            <input type="range" id="aLimit" min="0" max="10" value="2" class="slider">
+            <span id="aLimitValue">2</span>
+        </div>
+
+        <div class="formGroup">
+            <label for="defaultDuration">Длительность слота по умолчанию (минут):</label>
+            <input type="number" id="defaultDuration" class="input" min="15" max="240" value="60">
+        </div>
+
+        <div class="row2">
+            <div class="formGroup">
+                <label for="dayStart">Начало дня:</label>
+                <input type="time" id="dayStart" class="input" value="06:00">
+            </div>
+            <div class="formGroup">
+                <label for="dayEnd">Конец дня:</label>
+                <input type="time" id="dayEnd" class="input" value="22:00">
+            </div>
+        </div>
+    </section>
+
+    <!-- Appearance -->
+    <section class="card">
+        <div class="cardTop">
+            <div class="cardTitle">Внешний вид</div>
+        </div>
+
+        <div class="formGroup">
+            <label class="checkbox">
+                <input type="checkbox" id="vibrationToggle" checked>
+                <span>Вибрация при действиях</span>
+            </label>
+        </div>
+
+        <div class="formGroup">
+            <label for="themeSelect">Тема:</label>
+            <select id="themeSelect" class="select">
+                <option value="dark">Тёмная</option>
+                <option value="light">Светлая</option>
+                <option value="auto">Системная</option>
+            </select>
+        </div>
+    </section>
+
+    <!-- Data Management -->
+    <section class="card">
+        <div class="cardTop">
+            <div class="cardTitle">Управление данными</div>
+        </div>
+
+        <div class="buttonGroup">
+            <button class="btn btn-ghost" id="exportDataBtn">Экспорт данных</button>
+            <button class="btn btn-ghost" id="importDataBtn">Импорт данных</button>
+            <input type="file" id="importFile" accept=".json" style="display: none;">
+        </div>
+
+        <div class="buttonGroup">
+            <button class="btn btn-danger" id="clearDataBtn">Очистить все данные</button>
+            <button class="btn btn-danger" id="resetSettingsBtn">Сбросить настройки</button>
+        </div>
+
+        <div class="hint">
+            Внимание: очистка данных удалит все задачи и историю
+        </div>
+    </section>
+
+    <!-- About -->
+    <section class="card">
+        <div class="cardTop">
+            <div class="cardTitle">О приложении</div>
+        </div>
+
+        <div class="aboutInfo">
+            <div class="aboutItem">
+                <strong>Версия:</strong>
+                <span id="appVersion">4.0.0</span>
+            </div>
+            <div class="aboutItem">
+                <strong>Сборка:</strong>
+                <span id="buildDate">${new Date().toLocaleDateString()}</span>
+            </div>
+            <div class="aboutItem">
+                <strong>Разработчик:</strong>
+                <span>HardPlan Team</span>
+            </div>
+        </div>
+
+        <div class="buttonGroup">
+            <button class="btn btn-ghost" id="feedbackBtn">Оставить отзыв</button>
+            <button class="btn btn-ghost" id="updateBtn">Проверить обновления</button>
+        </div>
+    </section>
+
+    <!-- PWA Installation -->
+    <section class="card" id="pwaInstallSection" style="display: none;">
+        <div class="cardTop">
+            <div class="cardTitle">Установка приложения</div>
+        </div>
+        <div class="pwaInfo">
+            <p>Установите HardPlan как приложение для быстрого доступа</p>
+            <button class="btn btn-primary" id="installPwaBtn">Установить</button>
+        </div>
+    </section>
+</main>
+
+<script src="/common.js"></script>
+<script src="/settings.js"></script>
+</body>
+</html>
