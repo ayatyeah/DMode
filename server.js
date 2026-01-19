@@ -1,159 +1,373 @@
 const express = require("express");
 const path = require("path");
 const fs = require("fs");
+const crypto = require("crypto");
 const compression = require("compression");
 const helmet = require("helmet");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// Оптимизации
+// Конфигурация
+const SESSIONS_FILE = path.join(__dirname, "data", "sessions.json");
+const USERS_DIR = path.join(__dirname, "data", "users");
+const SESSION_DURATION = 30 * 24 * 60 * 60 * 1000; // 30 дней
+
+// Инициализация файлов
+if (!fs.existsSync(path.dirname(SESSIONS_FILE))) {
+  fs.mkdirSync(path.dirname(SESSIONS_FILE), { recursive: true });
+}
+if (!fs.existsSync(SESSIONS_FILE)) {
+  fs.writeFileSync(SESSIONS_FILE, "{}");
+}
+if (!fs.existsSync(USERS_DIR)) {
+  fs.mkdirSync(USERS_DIR, { recursive: true });
+}
+
+// Миддлвары
 app.use(helmet({
-  contentSecurityPolicy: false, // Отключаем для гибкости PWA
+  contentSecurityPolicy: false,
   crossOriginEmbedderPolicy: false
 }));
 app.use(compression());
 app.use(express.json({ limit: "1mb" }));
 app.use(express.static(path.join(__dirname, "public"), {
   maxAge: "1d",
-  etag: true,
-  lastModified: true
+  etag: true
 }));
 
-const STORE_PATH = path.join(__dirname, "data", "store.json");
+// Утилиты
+function hashPassword(password) {
+  return crypto.createHash('sha256').update(password + 'dmode-salt').digest('hex');
+}
 
-function ensureStore() {
-  if (!fs.existsSync(path.dirname(STORE_PATH))) {
-    fs.mkdirSync(path.dirname(STORE_PATH), { recursive: true });
+function generateToken() {
+  return crypto.randomBytes(32).toString('hex');
+}
+
+function getSessions() {
+  try {
+    return JSON.parse(fs.readFileSync(SESSIONS_FILE, 'utf8'));
+  } catch {
+    return {};
   }
-  if (!fs.existsSync(STORE_PATH)) {
-    const init = {
+}
+
+function saveSessions(sessions) {
+  fs.writeFileSync(SESSIONS_FILE, JSON.stringify(sessions, null, 2));
+}
+
+function getUserFile(userId) {
+  return path.join(USERS_DIR, `${userId}.json`);
+}
+
+function getUserData(userId) {
+  try {
+    const file = getUserFile(userId);
+    if (fs.existsSync(file)) {
+      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+
+      // Гарантируем наличие обязательных полей
+      return {
+        prefs: {
+          aLimit: 2,
+          defaultDur: 60,
+          dayStart: "06:00",
+          dayEnd: "22:00",
+          vibe: true,
+          particles: true,
+          ...(data.prefs || {})
+        },
+        weeklyTemplate: data.weeklyTemplate || {
+          "0": [], "1": [], "2": [], "3": [], "4": [], "5": [], "6": []
+        },
+        log: data.log || [],
+        createdAt: data.createdAt || new Date().toISOString(),
+        lastSync: data.lastSync || Date.now()
+      };
+    }
+  } catch (e) {
+    console.error("Error reading user data:", e);
+  }
+  return null;
+}
+
+function saveUserData(userId, data) {
+  const file = getUserFile(userId);
+  fs.writeFileSync(file, JSON.stringify(data, null, 2));
+}
+
+// Middleware проверки авторизации
+function requireAuth(req, res, next) {
+  const token = req.headers.authorization?.replace('Bearer ', '');
+
+  if (!token) {
+    return res.status(401).json({ error: 'Требуется авторизация' });
+  }
+
+  const sessions = getSessions();
+  const session = sessions[token];
+
+  if (!session || session.expires < Date.now()) {
+    return res.status(401).json({ error: 'Сессия истекла' });
+  }
+
+  req.userId = session.userId;
+  req.userEmail = session.email;
+  next();
+}
+
+// API: Регистрация
+app.post("/api/register", async (req, res) => {
+  try {
+    const { email, password } = req.body;
+
+    if (!email || !password || password.length < 6) {
+      return res.status(400).json({ error: 'Неверные данные' });
+    }
+
+    // Проверка существующего пользователя
+    const usersFile = path.join(USERS_DIR, 'index.json');
+    let users = {};
+
+    if (fs.existsSync(usersFile)) {
+      users = JSON.parse(fs.readFileSync(usersFile, 'utf8'));
+    }
+
+    if (users[email]) {
+      return res.status(409).json({ error: 'Пользователь уже существует' });
+    }
+
+    // Создание пользователя
+    const userId = crypto.randomBytes(16).toString('hex');
+    const passwordHash = hashPassword(password);
+
+    users[email] = {
+      id: userId,
+      passwordHash,
+      createdAt: new Date().toISOString()
+    };
+
+    fs.writeFileSync(usersFile, JSON.stringify(users, null, 2));
+
+    // Создание данных пользователя по умолчанию
+    const defaultData = {
       prefs: {
         aLimit: 2,
         defaultDur: 60,
         dayStart: "06:00",
         dayEnd: "22:00",
-        vibe: true
+        vibe: true,
+        particles: true
       },
       weeklyTemplate: {
-        "0": [], "1": [], "2": [], "3": [], "4": [], "5": [], "6": []
+        "0": [],
+        "1": [
+          {
+            id: "default-1",
+            title: "Утренняя рутина",
+            startTime: "06:00",
+            duration: 60,
+            type: "P",
+            tag: "утро"
+          },
+          {
+            id: "default-2",
+            title: "Работа над проектом",
+            startTime: "09:00",
+            duration: 60,
+            type: "P",
+            tag: "работа"
+          }
+        ],
+        "2": [],
+        "3": [],
+        "4": [],
+        "5": [],
+        "6": []
       },
-      log: []
+      log: [],
+      createdAt: new Date().toISOString(),
+      lastSync: Date.now()
     };
-    fs.writeFileSync(STORE_PATH, JSON.stringify(init, null, 2), "utf-8");
-  }
-}
 
-function readStore() {
-  ensureStore();
-  const raw = fs.readFileSync(STORE_PATH, "utf-8");
-  try {
-    return JSON.parse(raw);
-  } catch(e) {
-    console.error("Store parse error:", e);
-    return null;
-  }
-}
+    saveUserData(userId, defaultData);
 
-function writeStore(data) {
-  fs.writeFileSync(STORE_PATH, JSON.stringify(data, null, 2), "utf-8");
-}
+    // Создание сессии
+    const token = generateToken();
+    const sessions = getSessions();
 
-// API
-app.get("/api/store", (req, res) => {
-  const s = readStore();
-  if (!s) return res.status(500).json({ error: "store read failed" });
-  res.json(s);
-});
+    sessions[token] = {
+      userId,
+      email,
+      createdAt: Date.now(),
+      expires: Date.now() + SESSION_DURATION
+    };
 
-app.post("/api/store", (req, res) => {
-  const body = req.body;
-  if (!body || typeof body !== "object") {
-    return res.status(400).json({ error: "invalid body" });
-  }
+    saveSessions(sessions);
 
-  const current = readStore() || {};
-  const next = {
-    prefs: { ...current.prefs, ...(body.prefs || {}) },
-    weeklyTemplate: body.weeklyTemplate || current.weeklyTemplate || { "0": [], "1": [], "2": [], "3": [], "4": [], "5": [], "6": [] },
-    log: Array.isArray(body.log) ? body.log.slice(0, 5000) : (current.log || [])
-  };
-
-  writeStore(next);
-  res.json({ ok: true });
-});
-
-app.get("/api/week-template/:dow", (req, res) => {
-  const dow = req.params.dow;
-  const s = readStore();
-  const template = s?.weeklyTemplate?.[dow] || [];
-  res.json({ dow, template });
-});
-
-app.put("/api/week-template/:dow/:time", (req, res) => {
-  const { dow, time } = req.params;
-  const { primary, alt, tag, dur } = req.body;
-
-  const s = readStore();
-  if (!s) return res.status(500).json({ error: "store read failed" });
-
-  const slots = s.weeklyTemplate[dow] || [];
-  const index = slots.findIndex(slot => slot.time === time);
-
-  if (index === -1) {
-    slots.push({
-      time,
-      primary: primary || "",
-      alt: alt || "",
-      tag: tag || "",
-      dur: dur || 60,
-      id: Date.now().toString(36) + Math.random().toString(36).slice(2)
+    res.json({
+      token,
+      userId,
+      email,
+      data: defaultData
     });
-  } else {
-    slots[index] = {
-      ...slots[index],
-      primary: primary || "",
-      alt: alt || "",
-      tag: tag || "",
-      dur: dur || slots[index].dur || 60
-    };
-  }
 
-  s.weeklyTemplate[dow] = slots;
-  writeStore(s);
-  res.json({ ok: true });
+  } catch (error) {
+    console.error('Registration error:', error);
+    res.status(500).json({ error: 'Ошибка сервера' });
+  }
 });
 
-app.delete("/api/week-template/:dow/:time", (req, res) => {
-  const { dow, time } = req.params;
-  const s = readStore();
-  if (!s) return res.status(500).json({ error: "store read failed" });
+// API: Вход
+app.post("/api/login", async (req, res) => {
+  try {
+    const { email, password } = req.body;
 
-  s.weeklyTemplate[dow] = (s.weeklyTemplate[dow] || []).filter(slot => slot.time !== time);
-  writeStore(s);
-  res.json({ ok: true });
+    if (!email || !password) {
+      return res.status(400).json({ error: 'Неверные данные' });
+    }
+
+    // Загрузка пользователей
+    const usersFile = path.join(USERS_DIR, 'index.json');
+    if (!fs.existsSync(usersFile)) {
+      return res.status(401).json({ error: 'Пользователь не найден' });
+    }
+
+    const users = JSON.parse(fs.readFileSync(usersFile, 'utf8'));
+    const user = users[email];
+
+    if (!user || user.passwordHash !== hashPassword(password)) {
+      return res.status(401).json({ error: 'Неверный email или пароль' });
+    }
+
+    // Создание сессии
+    const token = generateToken();
+    const sessions = getSessions();
+
+    sessions[token] = {
+      userId: user.id,
+      email,
+      createdAt: Date.now(),
+      expires: Date.now() + SESSION_DURATION
+    };
+
+    saveSessions(sessions);
+
+    // Загрузка данных пользователя
+    const userData = getUserData(user.id);
+
+    res.json({
+      token,
+      userId: user.id,
+      email,
+      data: userData
+    });
+
+  } catch (error) {
+    console.error('Login error:', error);
+    res.status(500).json({ error: 'Ошибка сервера' });
+  }
+});
+
+// API: Выход
+app.post("/api/logout", requireAuth, (req, res) => {
+  try {
+    const token = req.headers.authorization?.replace('Bearer ', '');
+    const sessions = getSessions();
+
+    delete sessions[token];
+    saveSessions(sessions);
+
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: 'Ошибка сервера' });
+  }
+});
+
+// API: Получение данных
+app.get("/api/data", requireAuth, (req, res) => {
+  try {
+    const userData = getUserData(req.userId);
+    res.json(userData);
+  } catch (error) {
+    res.status(500).json({ error: 'Ошибка сервера' });
+  }
+});
+
+// API: Сохранение данных
+app.post("/api/data", requireAuth, (req, res) => {
+  try {
+    const data = req.body;
+    data.lastSync = Date.now();
+    saveUserData(req.userId, data);
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: 'Ошибка сервера' });
+  }
+});
+
+// API: Синхронизация
+app.post("/api/sync", requireAuth, (req, res) => {
+  try {
+    const { lastSync, data } = req.body;
+    const serverData = getUserData(req.userId);
+
+    // Простая стратегия: клиент всегда побеждает при конфликте
+    if (data && data.lastSync > (serverData?.lastSync || 0)) {
+      saveUserData(req.userId, data);
+      res.json({ success: true, data });
+    } else if (serverData) {
+      res.json({ success: true, data: serverData });
+    } else {
+      res.status(404).json({ error: 'Данные не найдены' });
+    }
+  } catch (error) {
+    console.error('Sync error:', error);
+    res.status(500).json({ error: 'Ошибка синхронизации' });
+  }
+});
+
+// API: Проверка здоровья
+app.get("/api/health", (req, res) => {
+  res.json({ status: "ok", timestamp: new Date().toISOString() });
 });
 
 // Статические страницы
-app.get("/", (req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
-app.get("/schedule", (req, res) => res.sendFile(path.join(__dirname, "public", "schedule.html")));
-app.get("/analytics", (req, res) => res.sendFile(path.join(__dirname, "public", "analytics.html")));
-app.get("/slots", (req, res) => res.sendFile(path.join(__dirname, "public", "slots.html")));
-app.get("/settings", (req, res) => res.sendFile(path.join(__dirname, "public", "settings.html")));
+app.get("/", (req, res) => {
+  res.sendFile(path.join(__dirname, "public", "index.html"));
+});
 
-// Fallback для SPA
+app.get("/login", (req, res) => {
+  res.sendFile(path.join(__dirname, "public", "login.html"));
+});
+
+app.get("/register", (req, res) => {
+  res.sendFile(path.join(__dirname, "public", "register.html"));
+});
+
+app.get("/schedule", (req, res) => {
+  res.sendFile(path.join(__dirname, "public", "schedule.html"));
+});
+
+app.get("/analytics", (req, res) => {
+  res.sendFile(path.join(__dirname, "public", "analytics.html"));
+});
+
+// Fallback для PWA
 app.get("*", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "index.html"));
 });
 
-// Оптимизированный слушатель
+// Запуск
 const server = app.listen(PORT, '0.0.0.0', () => {
-  console.log(`🚀 HardPlan V4 запущен на http://localhost:${PORT}`);
+  console.log(`🚀 DMode запущен на http://localhost:${PORT}`);
   console.log(`📱 PWA готов к установке`);
 });
 
 // Graceful shutdown
 process.on('SIGTERM', () => {
+  console.log('Получен SIGTERM, останавливаем сервер...');
   server.close(() => {
     console.log('Сервер остановлен');
     process.exit(0);

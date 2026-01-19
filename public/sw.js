@@ -1,105 +1,113 @@
-const CACHE_VERSION = "v4.1.0";
-const CACHE_NAME = `hardplan-${CACHE_VERSION}`;
-const API_CACHE = "hardplan-api";
+const CACHE_VERSION = 'dmode-v1';
+const CACHE_NAME = `dmode-${CACHE_VERSION}`;
+const API_CACHE = 'dmode-api';
 
-const ASSETS = [
-    "/",
-    "/index.html",
-    "/schedule.html",
-    "/analytics.html",
-    "/slots.html",
-    "/settings.html",
-    "/style.css",
-    "/common.js",
-    "/home.js",
-    "/schedule.js",
-    "/analytics.js",
-    "/slots.js",
-    "/settings.js",
-    "/manifest.json",
-    "/icons/icon-192.png",
-    "/icons/icon-512.png"
+const STATIC_ASSETS = [
+    '/',
+    '/index.html',
+    '/login.html',
+    '/register.html',
+    '/schedule.html',
+    '/analytics.html',
+    '/style.css',
+    '/app.js',
+    '/schedule.js',
+    '/analytics.js',
+    '/auth.js',
+    '/common.js',
+    '/particles.js',
+    '/manifest.json'
 ];
 
 // Установка
-self.addEventListener("install", (e) => {
-    e.waitUntil(
+self.addEventListener('install', (event) => {
+    event.waitUntil(
         caches.open(CACHE_NAME)
-            .then(cache => cache.addAll(ASSETS))
+            .then(cache => cache.addAll(STATIC_ASSETS))
             .then(() => self.skipWaiting())
-            .catch(err => console.log("Cache install error:", err))
     );
 });
 
 // Активация
-self.addEventListener("activate", (e) => {
-    e.waitUntil(
-        caches.keys().then(keys =>
-            Promise.all(
-                keys.filter(k => k !== CACHE_NAME && k !== API_CACHE)
-                    .map(k => caches.delete(k))
-            )
-        ).then(() => self.clients.claim())
+self.addEventListener('activate', (event) => {
+    event.waitUntil(
+        caches.keys().then(cacheNames => {
+            return Promise.all(
+                cacheNames.filter(name => {
+                    return name !== CACHE_NAME && name !== API_CACHE;
+                }).map(name => caches.delete(name))
+            );
+        }).then(() => self.clients.claim())
     );
 });
 
-// Стратегия кэширования: Stale-While-Revalidate для API
-self.addEventListener("fetch", (e) => {
-    const url = new URL(e.request.url);
+// Стратегия: Network First для API, Cache First для статики
+self.addEventListener('fetch', (event) => {
+    const url = new URL(event.request.url);
 
-    // API запросы - сеть с кэшем на случай оффлайна
-    if (url.pathname.startsWith("/api/")) {
-        e.respondWith(
-            caches.open(API_CACHE).then(cache => {
-                return fetch(e.request.clone())
-                    .then(networkResponse => {
-                        cache.put(e.request, networkResponse.clone());
-                        return networkResponse;
-                    })
-                    .catch(() => {
-                        return cache.match(e.request)
-                            .then(cached => cached || new Response(JSON.stringify({ error: "offline" }), {
-                                headers: { "Content-Type": "application/json" },
-                                status: 503
-                            }));
+    // API запросы
+    if (url.pathname.startsWith('/api/')) {
+        event.respondWith(
+            fetch(event.request)
+                .then(response => {
+                    // Кэшируем только успешные GET запросы
+                    if (response.ok && event.request.method === 'GET') {
+                        const clone = response.clone();
+                        caches.open(API_CACHE).then(cache => {
+                            cache.put(event.request, clone);
+                        });
+                    }
+                    return response;
+                })
+                .catch(() => {
+                    // Fallback из кэша только для GET
+                    if (event.request.method === 'GET') {
+                        return caches.match(event.request);
+                    }
+                    return new Response(JSON.stringify({ error: "offline" }), {
+                        headers: { "Content-Type": "application/json" },
+                        status: 503
                     });
-            })
+                })
         );
         return;
     }
 
-    // Статика - кэш первый, потом сеть
-    e.respondWith(
-        caches.match(e.request).then(cached => {
-            const fetchPromise = fetch(e.request).then(networkResponse => {
-                if (networkResponse.ok) {
-                    const responseClone = networkResponse.clone();
-                    caches.open(CACHE_NAME).then(cache => {
-                        cache.put(e.request, responseClone);
-                    });
-                }
-                return networkResponse;
-            }).catch(() => {
+    // Статика
+    event.respondWith(
+        caches.match(event.request)
+            .then(cached => {
                 if (cached) return cached;
-                if (e.request.mode === 'navigate') {
-                    return caches.match('/index.html');
-                }
-                return new Response("Оффлайн", { status: 503 });
-            });
 
-            return cached || fetchPromise;
-        })
+                return fetch(event.request)
+                    .then(response => {
+                        if (!response.ok) throw new Error('Network error');
+
+                        const clone = response.clone();
+                        caches.open(CACHE_NAME)
+                            .then(cache => cache.put(event.request, clone));
+
+                        return response;
+                    })
+                    .catch(() => {
+                        // Fallback для навигации
+                        if (event.request.mode === 'navigate') {
+                            return caches.match('/index.html');
+                        }
+                        return new Response('Оффлайн', { status: 503 });
+                    });
+            })
     );
 });
 
-// Фоновая синхронизация для логов
+// Фоновая синхронизация
 self.addEventListener('sync', event => {
-    if (event.tag === 'sync-logs') {
-        event.waitUntil(syncLogs());
+    if (event.tag === 'sync-data') {
+        event.waitUntil(syncData());
     }
 });
 
-async function syncLogs() {
-    // Можно реализовать синхронизацию с бэкэндом
-    console.log('Background sync...');
+async function syncData() {
+    // Можно реализовать фоновую синхронизацию логов
+    console.log('Background sync started');
 }

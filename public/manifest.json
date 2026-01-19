@@ -1,12 +1,12 @@
 {
-  "name": "HardPlan V4",
-  "short_name": "HardPlan",
-  "description": "Умный планировщик задач с аналитикой",
+  "name": "DMode",
+  "short_name": "DMode",
+  "description": "Personal Daily Operating System",
   "start_url": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0b1020",
-  "theme_color": "#0b1020",
+  "background_color": "#070a14",
+  "theme_color": "#070a14",
   "icons": [
     {
       "src": "/icons/icon-72.png",
@@ -29,20 +29,10 @@
       "type": "image/png"
     },
     {
-      "src": "/icons/icon-152.png",
-      "sizes": "152x152",
-      "type": "image/png"
-    },
-    {
       "src": "/icons/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any maskable"
-    },
-    {
-      "src": "/icons/icon-384.png",
-      "sizes": "384x384",
-      "type": "image/png"
     },
     {
       "src": "/icons/icon-512.png",
@@ -63,12 +53,6 @@
       "short_name": "Расписание",
       "description": "Редактировать расписание",
       "url": "/schedule"
-    },
-    {
-      "name": "Аналитика",
-      "short_name": "Статистика",
-      "description": "Посмотреть статистику",
-      "url": "/analytics"
     }
   ]
 }

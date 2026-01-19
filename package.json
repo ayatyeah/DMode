@@ -1,7 +1,7 @@
 {
-  "name": "hardplan-v4",
-  "version": "4.0.0",
-  "description": "PWA для планирования задач с аналитикой",
+  "name": "dmode",
+  "version": "1.0.0",
+  "description": "Personal Daily Operating System",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

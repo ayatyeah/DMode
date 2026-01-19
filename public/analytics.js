@@ -1,46 +1,126 @@
-class AnalyticsPage {
+// DMode Analytics
+class DModeAnalytics {
     constructor() {
-        this.charts = {};
-        this.data = {
-            progress: [],
-            taskTypes: {},
-            recentActivity: []
-        };
+        this.chart = null;
+        this.isInitialized = false;
 
         this.init();
     }
 
     async init() {
-        await Store.load();
+        await Store.init();
 
         this.elements = {
-            currentStreak: document.getElementById('currentStreak'),
-            totalDone: document.getElementById('totalDone'),
-            avgProgress: document.getElementById('avgProgress'),
-            periodSelect: document.getElementById('periodSelect'),
-            progressChart: document.getElementById('progressChart'),
-            typeChart: document.getElementById('typeChart'),
-            recentActivity: document.getElementById('recentActivity'),
-            exportBtn: document.getElementById('exportBtn')
+            periodSelect: document.getElementById('period-select'),
+            progressChart: document.getElementById('progress-chart'),
+            streakValue: document.getElementById('streak-value'),
+            totalTasksValue: document.getElementById('total-tasks-value'),
+            avgProgressValue: document.getElementById('avg-progress-value'),
+            pTasksValue: document.getElementById('p-tasks-value'),
+            aTasksValue: document.getElementById('a-tasks-value'),
+            skippedValue: document.getElementById('skipped-value'),
+            historyList: document.getElementById('history-list'),
+            exportButton: document.getElementById('export-button')
         };
 
-        this.setupCharts();
-        this.setupEvents();
-        this.updateData();
+        this.setupEventListeners();
+        this.render();
+        this.isInitialized = true;
+
+        // Подписка на изменения Store
+        Store.subscribe(() => {
+            if (this.isInitialized) {
+                this.render();
+            }
+        });
     }
 
-    setupCharts() {
-        // Прогресс по дням
-        this.charts.progress = new Chart(this.elements.progressChart.getContext('2d'), {
+    setupEventListeners() {
+        // Изменение периода
+        if (this.elements.periodSelect) {
+            this.elements.periodSelect.addEventListener('change', () => {
+                this.render();
+            });
+        }
+
+        // Экспорт данных
+        if (this.elements.exportButton) {
+            this.elements.exportButton.addEventListener('click', () => {
+                this.exportData();
+            });
+        }
+    }
+
+    render() {
+        this.renderStats();
+        this.renderChart();
+        this.renderHistory();
+    }
+
+    renderStats() {
+        const data = Store.get();
+        if (!data) return;
+
+        // Стрик
+        const streak = Store.getStreak();
+        if (this.elements.streakValue) {
+            this.elements.streakValue.textContent = streak;
+        }
+
+        // Всего задач
+        const totalTasks = data.log?.length || 0;
+        if (this.elements.totalTasksValue) {
+            this.elements.totalTasksValue.textContent = totalTasks;
+        }
+
+        // Средний прогресс
+        const avgProgress = this.calculateAverageProgress();
+        if (this.elements.avgProgressValue) {
+            this.elements.avgProgressValue.textContent = `${avgProgress}%`;
+        }
+
+        // Статистика по типам задач
+        const pTasks = data.log?.filter(l => l.type === 'P').length || 0;
+        const aTasks = data.log?.filter(l => l.type === 'A').length || 0;
+        const skipped = data.log?.filter(l => l.action === 'skip').length || 0;
+
+        if (this.elements.pTasksValue) {
+            this.elements.pTasksValue.textContent = pTasks;
+        }
+
+        if (this.elements.aTasksValue) {
+            this.elements.aTasksValue.textContent = aTasks;
+        }
+
+        if (this.elements.skippedValue) {
+            this.elements.skippedValue.textContent = skipped;
+        }
+    }
+
+    renderChart() {
+        const ctx = this.elements.progressChart?.getContext('2d');
+        if (!ctx) return;
+
+        // Очистка предыдущего графика
+        if (this.chart) {
+            this.chart.destroy();
+        }
+
+        const period = parseInt(this.elements.periodSelect?.value || '7');
+        const chartData = this.getChartData(period);
+
+        this.chart = new Chart(ctx, {
             type: 'bar',
             data: {
-                labels: [],
+                labels: chartData.labels,
                 datasets: [{
                     label: 'Прогресс (%)',
-                    data: [],
-                    backgroundColor: '#7c5cff',
-                    borderColor: '#6347e0',
-                    borderWidth: 1
+                    data: chartData.values,
+                    backgroundColor: 'rgba(124, 92, 255, 0.3)',
+                    borderColor: 'rgba(124, 92, 255, 0.8)',
+                    borderWidth: 1,
+                    borderRadius: 4,
+                    borderSkipped: false
                 }]
             },
             options: {
@@ -50,189 +130,153 @@ class AnalyticsPage {
                     y: {
                         beginAtZero: true,
                         max: 100,
+                        grid: {
+                            color: 'rgba(255, 255, 255, 0.1)'
+                        },
                         ticks: {
+                            color: 'rgba(255, 255, 255, 0.7)',
                             callback: value => value + '%'
                         }
+                    },
+                    x: {
+                        grid: {
+                            color: 'rgba(255, 255, 255, 0.1)'
+                        },
+                        ticks: {
+                            color: 'rgba(255, 255, 255, 0.7)'
+                        }
                     }
-                }
-            }
-        });
-
-        // Распределение по типам задач
-        this.charts.typeChart = new Chart(this.elements.typeChart.getContext('2d'), {
-            type: 'doughnut',
-            data: {
-                labels: ['Primary (P)', 'Alternative (A)', 'Пропущено'],
-                datasets: [{
-                    data: [0, 0, 0],
-                    backgroundColor: ['#2ee6a6', '#ffcf5a', '#ff5d7a']
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
+                },
                 plugins: {
                     legend: {
                         display: false
+                    },
+                    tooltip: {
+                        backgroundColor: 'rgba(12, 16, 30, 0.9)',
+                        titleColor: 'rgba(255, 255, 255, 0.9)',
+                        bodyColor: 'rgba(255, 255, 255, 0.7)',
+                        borderColor: 'rgba(255, 255, 255, 0.1)',
+                        borderWidth: 1
                     }
                 }
             }
         });
     }
 
-    setupEvents() {
-        // Изменение периода
-        this.elements.periodSelect.addEventListener('change', () => {
-            this.updateData();
-        });
+    renderHistory() {
+        const data = Store.get();
+        const logs = data?.log || [];
 
-        // Экспорт данных
-        this.elements.exportBtn.addEventListener('click', () => {
-            this.exportData();
-        });
-    }
+        if (!this.elements.historyList) return;
 
-    updateData() {
-        const store = Store.get();
-        const period = parseInt(this.elements.periodSelect.value);
-
-        // Общая статистика
-        this.elements.currentStreak.textContent = Store.getStreak();
-
-        const totalDone = store.log.filter(entry => entry.action === 'done').length;
-        this.elements.totalDone.textContent = totalDone;
-
-        // Средний прогресс за период
-        const avgProgress = this.calculateAverageProgress(period);
-        this.elements.avgProgress.textContent = `${avgProgress}%`;
-
-        // Прогресс по дням
-        this.updateProgressChart(period);
-
-        // Распределение по типам
-        this.updateTypeDistribution();
-
-        // Последняя активность
-        this.updateRecentActivity();
-    }
-
-    calculateAverageProgress(days) {
-        let totalProgress = 0;
-        let daysWithData = 0;
-
-        for (let i = 0; i < days; i++) {
-            const date = new Date();
-            date.setDate(date.getDate() - i);
-            const dateISO = U.todayISO(date);
-            const progress = Store.getProgress(dateISO);
-
-            totalProgress += progress;
-            daysWithData++;
-        }
-
-        return daysWithData > 0 ? Math.round(totalProgress / daysWithData) : 0;
-    }
-
-    updateProgressChart(days) {
-        const labels = [];
-        const data = [];
-
-        for (let i = days - 1; i >= 0; i--) {
-            const date = new Date();
-            date.setDate(date.getDate() - i);
-
-            const dayLabel = this.formatDateLabel(date);
-            labels.push(dayLabel);
-
-            const dateISO = U.todayISO(date);
-            const progress = Store.getProgress(dateISO);
-            data.push(progress);
-        }
-
-        this.charts.progress.data.labels = labels;
-        this.charts.progress.data.datasets[0].data = data;
-        this.charts.progress.update();
-    }
-
-    updateTypeDistribution() {
-        const store = Store.get();
-        const last30Days = store.log.filter(entry => {
-            const entryDate = new Date(entry.date);
-            const daysAgo = (Date.now() - entryDate.getTime()) / (1000 * 60 * 60 * 24);
-            return daysAgo <= 30;
-        });
-
-        const counts = {
-            primary: 0,
-            alternative: 0,
-            skipped: 0
-        };
-
-        last30Days.forEach(entry => {
-            if (entry.action === 'skip') {
-                counts.skipped++;
-            } else if (entry.action === 'done') {
-                if (entry.type === 'P') {
-                    counts.primary++;
-                } else if (entry.type === 'A') {
-                    counts.alternative++;
-                }
-            }
-        });
-
-        this.charts.typeChart.data.datasets[0].data = [
-            counts.primary,
-            counts.alternative,
-            counts.skipped
-        ];
-        this.charts.typeChart.update();
-    }
-
-    updateRecentActivity() {
-        const store = Store.get();
-        const recentLogs = store.log.slice(0, 10);
-
-        if (recentLogs.length === 0) {
-            this.elements.recentActivity.innerHTML = `
-                <div class="emptyState">
-                    <div class="emptyIcon">📝</div>
-                    <div class="emptyTitle">Нет активности</div>
-                    <div class="emptySubtitle">Выполните первую задачу</div>
+        if (logs.length === 0) {
+            this.elements.historyList.innerHTML = `
+                <div class="empty-state">
+                    <div class="empty-icon">📝</div>
+                    <div class="empty-title">Нет истории</div>
+                    <div class="empty-subtitle">Выполните первую задачу</div>
                 </div>
             `;
             return;
         }
 
-        let html = '<div class="activityList">';
+        // Ограничиваем показ последними 50 записями
+        const recentLogs = logs.slice(0, 50);
 
-        recentLogs.forEach(entry => {
-            const date = new Date(entry.timestamp || Date.now());
+        let html = '';
+
+        recentLogs.forEach(log => {
+            const date = new Date(log.timestamp);
             const timeStr = date.toLocaleTimeString('ru-RU', {
                 hour: '2-digit',
                 minute: '2-digit'
             });
 
-            const actionIcon = entry.action === 'done' ? '✅' : '⏭️';
-            const typeBadge = entry.type === 'A' ? 'A' : 'P';
-            const duration = entry.duration ? `${entry.duration}м` : '';
+            const actionIcon = log.action === 'done' ? '✅' : '⏭️';
+            const actionColor = log.action === 'done'
+                ? (log.type === 'P' ? '#2ee6a6' : '#ffcf5a')
+                : '#ff5d7a';
 
             html += `
-                <div class="activityItem">
-                    <div class="activityTime">${timeStr}</div>
-                    <div class="activityContent">
-                        <span class="activityIcon">${actionIcon}</span>
-                        <span class="activityTitle">${U.escapeHTML(entry.title)}</span>
-                        <span class="activityMeta">
-                            <span class="badge">${typeBadge}</span>
-                            <span class="badge">${duration}</span>
-                        </span>
+                <div class="history-item">
+                    <div class="history-time">${timeStr}</div>
+                    <div class="history-content">
+                        <div class="history-title">${DModeUtils.escapeHTML(log.slotTitle)}</div>
+                        <div class="history-meta">
+                            <span style="color: ${actionColor}">${actionIcon} ${log.action === 'done' ? 'Выполнено' : 'Пропущено'}</span>
+                            <span>${log.duration} мин</span>
+                            <span class="slot-type ${log.type}">${log.type}</span>
+                        </div>
                     </div>
                 </div>
             `;
         });
 
-        html += '</div>';
-        this.elements.recentActivity.innerHTML = html;
+        this.elements.historyList.innerHTML = html;
+    }
+
+    getChartData(days) {
+        const data = Store.get();
+        const logs = data?.log || [];
+
+        const result = {
+            labels: [],
+            values: []
+        };
+
+        // Подготавливаем данные за последние N дней
+        for (let i = days - 1; i >= 0; i--) {
+            const date = new Date();
+            date.setDate(date.getDate() - i);
+            const dateStr = DModeUtils.todayISO(date);
+
+            // Добавляем метку (короткое название дня)
+            const dayLabel = this.formatDateLabel(date);
+            result.labels.push(dayLabel);
+
+            // Считаем прогресс за день
+            const dayLogs = logs.filter(l => l.date === dateStr);
+            const completed = dayLogs.filter(l => l.action === 'done').length;
+
+            // Получаем общее количество слотов за этот день недели
+            const weekday = date.getDay().toString();
+            const daySlots = data?.weeklyTemplate?.[weekday] || [];
+            const total = daySlots.length;
+
+            const progress = total > 0 ? Math.round((completed / total) * 100) : 0;
+            result.values.push(progress);
+        }
+
+        return result;
+    }
+
+    calculateAverageProgress() {
+        const data = Store.get();
+        const logs = data?.log || [];
+
+        let totalProgress = 0;
+        let daysWithData = 0;
+
+        // Берем последние 30 дней
+        for (let i = 0; i < 30; i++) {
+            const date = new Date();
+            date.setDate(date.getDate() - i);
+            const dateStr = DModeUtils.todayISO(date);
+
+            const dayLogs = logs.filter(l => l.date === dateStr);
+            const completed = dayLogs.filter(l => l.action === 'done').length;
+
+            const weekday = date.getDay().toString();
+            const daySlots = data?.weeklyTemplate?.[weekday] || [];
+            const total = daySlots.length;
+
+            if (total > 0) {
+                totalProgress += Math.round((completed / total) * 100);
+                daysWithData++;
+            }
+        }
+
+        return daysWithData > 0 ? Math.round(totalProgress / daysWithData) : 0;
     }
 
     formatDateLabel(date) {
@@ -251,28 +295,31 @@ class AnalyticsPage {
     }
 
     exportData() {
-        const store = Store.get();
-        const data = {
+        const data = Store.get();
+        const exportData = {
             exportDate: new Date().toISOString(),
+            version: '1.0.0',
             statistics: {
                 streak: Store.getStreak(),
-                totalTasksDone: store.log.filter(e => e.action === 'done').length,
-                aTasksDone: store.log.filter(e => e.action === 'done' && e.type === 'A').length,
-                averageProgress: this.calculateAverageProgress(30)
+                totalTasks: data?.log?.length || 0,
+                pTasks: data?.log?.filter(l => l.type === 'P').length || 0,
+                aTasks: data?.log?.filter(l => l.type === 'A').length || 0,
+                skipped: data?.log?.filter(l => l.action === 'skip').length || 0,
+                averageProgress: this.calculateAverageProgress()
             },
-            recentLogs: store.log.slice(0, 50),
-            weeklyTemplate: store.weeklyTemplate,
-            preferences: store.prefs
+            recentLogs: data?.log?.slice(0, 100) || [],
+            weeklyTemplate: data?.weeklyTemplate || {},
+            preferences: data?.prefs || {}
         };
 
-        const blob = new Blob([JSON.stringify(data, null, 2)], {
+        const blob = new Blob([JSON.stringify(exportData, null, 2)], {
             type: 'application/json'
         });
 
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `hardplan-export-${U.todayISO()}.json`;
+        a.download = `dmode-export-${DModeUtils.todayISO()}.json`;
         a.click();
 
         URL.revokeObjectURL(url);
@@ -281,7 +328,9 @@ class AnalyticsPage {
     }
 }
 
-// Запуск страницы аналитики
+// Инициализация
 document.addEventListener('DOMContentLoaded', () => {
-    new AnalyticsPage();
+    if (document.getElementById('progress-chart')) {
+        window.dmodeAnalytics = new DModeAnalytics();
+    }
 });

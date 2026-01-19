@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#070a14">
+    <link rel="manifest" href="/manifest.json">
+    <link rel="stylesheet" href="/style.css">
+    <title>Вход - DMode</title>
+</head>
+<body>
+<canvas id="particles"></canvas>
+
+<div class="auth-container">
+    <div class="auth-card">
+        <h1 class="auth-title">DMode</h1>
+        <p class="auth-subtitle">Режим выполнения дня</p>
+
+        <form id="login-form">
+            <div class="form-group">
+                <label for="email" class="form-label">Email</label>
+                <input type="email" id="email" class="form-input" placeholder="your@email.com" required>
+            </div>
+
+            <div class="form-group">
+                <label for="password" class="form-label">Пароль</label>
+                <input type="password" id="password" class="form-input" placeholder="••••••••" required>
+            </div>
+
+            <div class="form-group">
+                <button type="submit" class="auth-button" id="login-button">
+                    Войти
+                </button>
+            </div>
+
+            <div id="error-message" class="error-message" style="display: none;"></div>
+
+            <div class="auth-links">
+                <a href="/register">Создать аккаунт</a>
+                <button type="button" id="guest-button" class="auth-link-button">
+                    Продолжить как гость
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script src="/common.js"></script>
+<script src="/particles.js"></script>
+<script src="/auth.js"></script>
+</body>
+</html>v
